@@ -1,4 +1,4 @@
-﻿# Claude via Proxy 2.0.5 | Windows PowerShell 5.1
+﻿# Claude via Proxy 2.0.6 | Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$Check,[switch]$Configure)
 $ErrorActionPreference='Stop'
@@ -353,16 +353,32 @@ function Read-ProxyLine {
  Say '  IP:порт:логин:пароль     логин:пароль:IP:порт'
  Say '  логин:пароль@IP:порт     IP:порт@логин:пароль'
  Say '  http://логин:пароль@IP:порт     IP:порт'
- Say 'Ввод скрыт. Пустая строка — назад.' DarkGray
+ Say 'При вводе виден и пароль. Пустая строка — назад.' Yellow
  while($true){
-  $secret=Read-Host '  Прокси' -AsSecureString
-  if(!$secret -or !$secret.Length){return}
+  $row=$null
+  try{if(![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected){$row=[Console]::CursorTop}}catch{}
+  $line=Read-Host '  Прокси'
+  if([string]::IsNullOrWhiteSpace($line)){return}
+  # Best effort: remove the input from the visible console before showing the summary.
+  if($null -ne $row){
+   try{
+    $end=[Console]::CursorTop
+    $width=[Console]::BufferWidth
+    if($end -gt $row -and $end-$row -le 2+[Math]::Ceiling($line.Length/$width)){
+     for($y=$row;$y -lt $end;$y++){
+      [Console]::SetCursorPosition(0,$y)
+      [Console]::Write(' '*$width)
+     }
+     [Console]::SetCursorPosition(0,$row)
+    }
+   }catch{}
+  }
   try{
-   $parsed=Convert-ProxyLine ([Net.NetworkCredential]::new('proxy',$secret).Password)
+   $parsed=Convert-ProxyLine $line
   }catch{
    Say $_.Exception.Message Yellow
    continue
-  }finally{$secret.Dispose()}
+  }finally{$line=$null}
   $protocol=if($parsed.ProxyTls){'HTTPS'}else{'HTTP'}
   Say "Адрес   $($parsed.ProxyHost)   ·   Порт $($parsed.ProxyPort)   ·   $protocol" Cyan
   if($parsed.ProxyUser){Say "Логин   $($parsed.ProxyUser)   ·   Пароль ••••••••"}
@@ -3331,7 +3347,7 @@ function Say($msg,$color='Gray'){
 function Bar {Say ('─'*48) DarkGray}
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.5' Cyan
+ Say '✳  Claude via Proxy                         2.0.6' Cyan
  Bar
 }
 function Guard-State {
@@ -3427,7 +3443,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.5'
+  $link.Description='Claude via Proxy 2.0.6'
   $link.Save()
  }
 }
@@ -3459,7 +3475,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   Say 'Готово · Правило пакета и HTTPS проверены.' Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.5')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.0.6')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Save-Previous

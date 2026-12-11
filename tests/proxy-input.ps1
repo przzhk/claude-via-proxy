@@ -24,7 +24,7 @@ $inputs=[Collections.Generic.Queue[string]]::new()
 foreach($value in 'invalid','abc:def@203.0.113.18:8080','n','203.0.113.18:8080:abc:correct',''){$inputs.Enqueue($value)}
 function Read-Host($Prompt,[switch]$AsSecureString){
  $v=$inputs.Dequeue()
- if($AsSecureString){return (ConvertTo-SecureString $v -AsPlainText -Force)}
+ if($AsSecureString){throw 'The one-line prompt must be visible'}
  return $v
 }
 function Say($msg,$color){

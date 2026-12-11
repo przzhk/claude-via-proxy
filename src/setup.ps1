@@ -64,16 +64,32 @@ function Read-ProxyLine {
  Say '  IP:порт:логин:пароль     логин:пароль:IP:порт'
  Say '  логин:пароль@IP:порт     IP:порт@логин:пароль'
  Say '  http://логин:пароль@IP:порт     IP:порт'
- Say 'Ввод скрыт. Пустая строка — назад.' DarkGray
+ Say 'При вводе виден и пароль. Пустая строка — назад.' Yellow
  while($true){
-  $secret=Read-Host '  Прокси' -AsSecureString
-  if(!$secret -or !$secret.Length){return}
+  $row=$null
+  try{if(![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected){$row=[Console]::CursorTop}}catch{}
+  $line=Read-Host '  Прокси'
+  if([string]::IsNullOrWhiteSpace($line)){return}
+  # Best effort: remove the input from the visible console before showing the summary.
+  if($null -ne $row){
+   try{
+    $end=[Console]::CursorTop
+    $width=[Console]::BufferWidth
+    if($end -gt $row -and $end-$row -le 2+[Math]::Ceiling($line.Length/$width)){
+     for($y=$row;$y -lt $end;$y++){
+      [Console]::SetCursorPosition(0,$y)
+      [Console]::Write(' '*$width)
+     }
+     [Console]::SetCursorPosition(0,$row)
+    }
+   }catch{}
+  }
   try{
-   $parsed=Convert-ProxyLine ([Net.NetworkCredential]::new('proxy',$secret).Password)
+   $parsed=Convert-ProxyLine $line
   }catch{
    Say $_.Exception.Message Yellow
    continue
-  }finally{$secret.Dispose()}
+  }finally{$line=$null}
   $protocol=if($parsed.ProxyTls){'HTTPS'}else{'HTTP'}
   Say "Адрес   $($parsed.ProxyHost)   ·   Порт $($parsed.ProxyPort)   ·   $protocol" Cyan
   if($parsed.ProxyUser){Say "Логин   $($parsed.ProxyUser)   ·   Пароль ••••••••"}

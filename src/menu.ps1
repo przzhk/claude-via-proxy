@@ -16,7 +16,7 @@ function Say($msg,$color='Gray'){
 function Bar {Say ('─'*48) DarkGray}
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.5' Cyan
+ Say '✳  Claude via Proxy                         2.0.6' Cyan
  Bar
 }
 function Guard-State {
@@ -112,7 +112,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.5'
+  $link.Description='Claude via Proxy 2.0.6'
   $link.Save()
  }
 }
@@ -144,7 +144,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   Say 'Готово · Правило пакета и HTTPS проверены.' Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.5')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.0.6')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Save-Previous
