@@ -14,9 +14,14 @@ function Say($msg,$color='Gray'){
  if($env:NO_COLOR){Write-Host "  $msg"}else{Write-Host "  $msg" -ForegroundColor $color}
 }
 function Bar {Say ('─'*48) DarkGray}
+function Section($caption) {
+ Write-Host ''
+ Say $caption Cyan
+ Bar
+}
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.6' Cyan
+ Say '✳  Claude via Proxy                         2.0.7' Cyan
  Bar
 }
 function Guard-State {
@@ -88,7 +93,7 @@ function Save-Previous {
  foreach($name in $payload+$old){
   if($name -ne 'config.json' -and (Test-Path "$dir\$name")){Copy-Item -LiteralPath "$dir\$name" -Destination $b}
  }
- Say "Копия сохранена · $(Split-Path $b -Leaf)" DarkGray
+ Say "Копия       $(Split-Path $b -Leaf)" DarkGray
 }
 function Choose-Backup {
  $copies=@(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue |
@@ -112,7 +117,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.6'
+  $link.Description='Claude via Proxy 2.0.7'
   $link.Save()
  }
 }
@@ -130,8 +135,9 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
    [IO.File]::WriteAllText("$stage\$name",$files[$name],[Text.Encoding]::UTF8)
   }
   [IO.File]::WriteAllText("$stage\config.json",($settings|ConvertTo-Json -Depth 6),[Text.Encoding]::UTF8)
+  Section 'Проверка соединения'
   if(!$Check){Set-LauncherFirewall}
-  Say 'Проверяем правила и HTTPS через прокси…' Cyan
+  Say 'Проверяем брандмауэр и HTTPS через прокси…'
   $result=& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$stage\launch.ps1" -Probe
   if($LASTEXITCODE -or $result -notcontains 'Proxy TLS OK'){
    $health.Result='ошибка проверки'
@@ -141,17 +147,21 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   }
   $health.Result='проверено · '+(Get-Date -Format HH:mm:ss)
   $health.Color='Green'
-  Say 'Готово · Правило пакета и HTTPS проверены.' Green
+  Say 'Блокировка активна. HTTPS работает.' Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.6')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.0.7')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
+  Section 'Сохранение настроек'
   Save-Previous
   foreach($name in $payload){Copy-Item -LiteralPath "$stage\$name" -Destination $dir -Force}
   Write-Links
   foreach($name in $old){if(Test-Path "$dir\$name"){Remove-Item -LiteralPath "$dir\$name"}}
-  Say 'Готово · Выберите 4 или откройте ярлык на рабочем столе.' Green
+  Say 'Настройки сохранены.' Green
+  Say ''
+  Say 'Запуск Claude — пункт [4] или ярлык.' Cyan
+  Bar
  }finally{
   foreach($name in $payload+@('relay.log')){
    if(Test-Path "$stage\$name"){Remove-Item -LiteralPath "$stage\$name" -Force}
@@ -193,6 +203,7 @@ if(!(Test-Path $cfgPath) -and !(Get-ChildItem -LiteralPath $dir -Directory -Filt
 }
 while($true){
  Show-Menu
+ Write-Host ''
  $choice=Read-Host '  Действие'
  if($null -eq $choice -or $choice -eq '0'){return}
  try{

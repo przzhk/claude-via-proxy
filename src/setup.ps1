@@ -7,7 +7,6 @@ function Set-LauncherFirewall {
   Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Outbound' -and $_.Action -eq 'Block' -and $_.EnforcementStatus -contains 'Enforced' } |
   Select-Object -ExpandProperty Name)
  if(!@($required | Where-Object {$_ -notin $active}).Count){
-  Write-Host 'Правила уже активны. / Firewall rules already active.'
   return
  }
  $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -16,7 +15,7 @@ function Set-LauncherFirewall {
   return
  }
  # Only the built-in firewall code goes to the elevated process. No credentials or temporary scripts.
- Write-Host 'Подтвердите настройку брандмауэра в окне Windows. / Approve the Windows Firewall setup prompt.'
+ Say 'Подтвердите настройку брандмауэра в Windows.' Yellow
  $code = "try {" + [Environment]::NewLine + $files['firewall.ps1'] + [Environment]::NewLine + '} catch { exit 42 }'
  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
  try {
@@ -60,12 +59,20 @@ function Convert-ProxyLine([string]$Line){
  return [pscustomobject]@{ProxyHost=$address.ToString();ProxyPort=$port;ProxyUser=$user;ProxyPass=$encrypted;ProxyTls=$tls;LocalPort=8899}
 }
 function Read-ProxyLine {
- Say 'Вставьте прокси одной строкой' Cyan
- Say '  IP:порт:логин:пароль     логин:пароль:IP:порт'
- Say '  логин:пароль@IP:порт     IP:порт@логин:пароль'
- Say '  http://логин:пароль@IP:порт     IP:порт'
- Say 'При вводе виден и пароль. Пустая строка — назад.' Yellow
+ Section 'Настройка прокси'
+ Say 'Вставьте строку в одном из форматов'
+ Say ''
+ Say '  IP:порт:логин:пароль'
+ Say '  логин:пароль:IP:порт'
+ Say '  логин:пароль@IP:порт'
+ Say '  IP:порт@логин:пароль'
+ Say '  http://логин:пароль@IP:порт'
+ Say '  IP:порт                    без авторизации'
+ Say ''
+ Say 'При вводе пароль виден.' Yellow
+ Say 'Пустая строка — вернуться в меню.' DarkGray
  while($true){
+  Say ''
   $row=$null
   try{if(![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected){$row=[Console]::CursorTop}}catch{}
   $line=Read-Host '  Прокси'
@@ -91,10 +98,17 @@ function Read-ProxyLine {
    continue
   }finally{$line=$null}
   $protocol=if($parsed.ProxyTls){'HTTPS'}else{'HTTP'}
-  Say "Адрес   $($parsed.ProxyHost)   ·   Порт $($parsed.ProxyPort)   ·   $protocol" Cyan
-  if($parsed.ProxyUser){Say "Логин   $($parsed.ProxyUser)   ·   Пароль ••••••••"}
-  else{Say 'Без авторизации'}
-  $answer=Read-Host '  Всё верно? [Enter — да, н — исправить, 0 — назад]'
+  Section 'Проверьте данные'
+  Say "Адрес       $($parsed.ProxyHost)"
+  Say "Порт        $($parsed.ProxyPort)"
+  Say "Протокол    $protocol"
+  if($parsed.ProxyUser){
+   Say "Логин       $($parsed.ProxyUser)"
+   Say 'Пароль      ••••••••'
+  }else{Say 'Доступ      без авторизации'}
+  Say ''
+  Say '[Enter] Да    [Н] Исправить    [0] Назад' Cyan
+  $answer=Read-Host '  Всё верно?'
   if($answer -eq '0'){return}
   if($null -ne $answer -and $answer.Trim() -match '^(|д|да|y|yes)$'){return $parsed}
  }

@@ -27,6 +27,7 @@ function Read-Host($Prompt,[switch]$AsSecureString){
  if($AsSecureString){throw 'The one-line prompt must be visible'}
  return $v
 }
+function Section($caption){}
 function Say($msg,$color){
  if($msg -match 'correct|abc:def'){throw 'secret echoed'}
 }

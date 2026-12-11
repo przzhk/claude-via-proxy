@@ -1,4 +1,4 @@
-﻿# Claude via Proxy 2.0.6 | Windows PowerShell 5.1
+﻿# Claude via Proxy 2.0.7 | Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$Check,[switch]$Configure)
 $ErrorActionPreference='Stop'
@@ -296,7 +296,6 @@ function Set-LauncherFirewall {
   Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Outbound' -and $_.Action -eq 'Block' -and $_.EnforcementStatus -contains 'Enforced' } |
   Select-Object -ExpandProperty Name)
  if(!@($required | Where-Object {$_ -notin $active}).Count){
-  Write-Host 'Правила уже активны. / Firewall rules already active.'
   return
  }
  $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -305,7 +304,7 @@ function Set-LauncherFirewall {
   return
  }
  # Only the built-in firewall code goes to the elevated process. No credentials or temporary scripts.
- Write-Host 'Подтвердите настройку брандмауэра в окне Windows. / Approve the Windows Firewall setup prompt.'
+ Say 'Подтвердите настройку брандмауэра в Windows.' Yellow
  $code = "try {" + [Environment]::NewLine + $files['firewall.ps1'] + [Environment]::NewLine + '} catch { exit 42 }'
  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
  try {
@@ -349,12 +348,20 @@ function Convert-ProxyLine([string]$Line){
  return [pscustomobject]@{ProxyHost=$address.ToString();ProxyPort=$port;ProxyUser=$user;ProxyPass=$encrypted;ProxyTls=$tls;LocalPort=8899}
 }
 function Read-ProxyLine {
- Say 'Вставьте прокси одной строкой' Cyan
- Say '  IP:порт:логин:пароль     логин:пароль:IP:порт'
- Say '  логин:пароль@IP:порт     IP:порт@логин:пароль'
- Say '  http://логин:пароль@IP:порт     IP:порт'
- Say 'При вводе виден и пароль. Пустая строка — назад.' Yellow
+ Section 'Настройка прокси'
+ Say 'Вставьте строку в одном из форматов'
+ Say ''
+ Say '  IP:порт:логин:пароль'
+ Say '  логин:пароль:IP:порт'
+ Say '  логин:пароль@IP:порт'
+ Say '  IP:порт@логин:пароль'
+ Say '  http://логин:пароль@IP:порт'
+ Say '  IP:порт                    без авторизации'
+ Say ''
+ Say 'При вводе пароль виден.' Yellow
+ Say 'Пустая строка — вернуться в меню.' DarkGray
  while($true){
+  Say ''
   $row=$null
   try{if(![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected){$row=[Console]::CursorTop}}catch{}
   $line=Read-Host '  Прокси'
@@ -380,10 +387,17 @@ function Read-ProxyLine {
    continue
   }finally{$line=$null}
   $protocol=if($parsed.ProxyTls){'HTTPS'}else{'HTTP'}
-  Say "Адрес   $($parsed.ProxyHost)   ·   Порт $($parsed.ProxyPort)   ·   $protocol" Cyan
-  if($parsed.ProxyUser){Say "Логин   $($parsed.ProxyUser)   ·   Пароль ••••••••"}
-  else{Say 'Без авторизации'}
-  $answer=Read-Host '  Всё верно? [Enter — да, н — исправить, 0 — назад]'
+  Section 'Проверьте данные'
+  Say "Адрес       $($parsed.ProxyHost)"
+  Say "Порт        $($parsed.ProxyPort)"
+  Say "Протокол    $protocol"
+  if($parsed.ProxyUser){
+   Say "Логин       $($parsed.ProxyUser)"
+   Say 'Пароль      ••••••••'
+  }else{Say 'Доступ      без авторизации'}
+  Say ''
+  Say '[Enter] Да    [Н] Исправить    [0] Назад' Cyan
+  $answer=Read-Host '  Всё верно?'
   if($answer -eq '0'){return}
   if($null -ne $answer -and $answer.Trim() -match '^(|д|да|y|yes)$'){return $parsed}
  }
@@ -3345,9 +3359,14 @@ function Say($msg,$color='Gray'){
  if($env:NO_COLOR){Write-Host "  $msg"}else{Write-Host "  $msg" -ForegroundColor $color}
 }
 function Bar {Say ('─'*48) DarkGray}
+function Section($caption) {
+ Write-Host ''
+ Say $caption Cyan
+ Bar
+}
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.6' Cyan
+ Say '✳  Claude via Proxy                         2.0.7' Cyan
  Bar
 }
 function Guard-State {
@@ -3419,7 +3438,7 @@ function Save-Previous {
  foreach($name in $payload+$old){
   if($name -ne 'config.json' -and (Test-Path "$dir\$name")){Copy-Item -LiteralPath "$dir\$name" -Destination $b}
  }
- Say "Копия сохранена · $(Split-Path $b -Leaf)" DarkGray
+ Say "Копия       $(Split-Path $b -Leaf)" DarkGray
 }
 function Choose-Backup {
  $copies=@(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue |
@@ -3443,7 +3462,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.6'
+  $link.Description='Claude via Proxy 2.0.7'
   $link.Save()
  }
 }
@@ -3461,8 +3480,9 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
    [IO.File]::WriteAllText("$stage\$name",$files[$name],[Text.Encoding]::UTF8)
   }
   [IO.File]::WriteAllText("$stage\config.json",($settings|ConvertTo-Json -Depth 6),[Text.Encoding]::UTF8)
+  Section 'Проверка соединения'
   if(!$Check){Set-LauncherFirewall}
-  Say 'Проверяем правила и HTTPS через прокси…' Cyan
+  Say 'Проверяем брандмауэр и HTTPS через прокси…'
   $result=& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$stage\launch.ps1" -Probe
   if($LASTEXITCODE -or $result -notcontains 'Proxy TLS OK'){
    $health.Result='ошибка проверки'
@@ -3472,17 +3492,21 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   }
   $health.Result='проверено · '+(Get-Date -Format HH:mm:ss)
   $health.Color='Green'
-  Say 'Готово · Правило пакета и HTTPS проверены.' Green
+  Say 'Блокировка активна. HTTPS работает.' Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.6')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.0.7')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
+  Section 'Сохранение настроек'
   Save-Previous
   foreach($name in $payload){Copy-Item -LiteralPath "$stage\$name" -Destination $dir -Force}
   Write-Links
   foreach($name in $old){if(Test-Path "$dir\$name"){Remove-Item -LiteralPath "$dir\$name"}}
-  Say 'Готово · Выберите 4 или откройте ярлык на рабочем столе.' Green
+  Say 'Настройки сохранены.' Green
+  Say ''
+  Say 'Запуск Claude — пункт [4] или ярлык.' Cyan
+  Bar
  }finally{
   foreach($name in $payload+@('relay.log')){
    if(Test-Path "$stage\$name"){Remove-Item -LiteralPath "$stage\$name" -Force}
@@ -3524,6 +3548,7 @@ if(!(Test-Path $cfgPath) -and !(Get-ChildItem -LiteralPath $dir -Directory -Filt
 }
 while($true){
  Show-Menu
+ Write-Host ''
  $choice=Read-Host '  Действие'
  if($null -eq $choice -or $choice -eq '0'){return}
  try{
