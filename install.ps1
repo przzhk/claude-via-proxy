@@ -233,7 +233,7 @@ function New-LauncherLink($path){
  $link.Description='Claude via Proxy 2.0'
  $link.Save()
 }
-$icon=Get-VerifiedBytes 'https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.0/assets/claude-via-proxy.ico' '9D09ABFC17823D0AF4DAB45F9ECC06B9BE10F7D279E47DA66C496E74D6CA361D'
+$icon=Get-VerifiedBytes 'https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/assets/claude-via-proxy.ico' 'AD2E34EA0AA986AF4CFC0F5A85CA984C7C22DAEE6303497699737C0353E093A6'
 $config=Read-Settings
 $files['config.json']=$config|ConvertTo-Json -Depth 6
 $stage=Join-Path ([IO.Path]::GetTempPath()) ('CVP-'+[guid]::NewGuid().ToString('N'))

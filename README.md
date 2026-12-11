@@ -2,74 +2,74 @@
   <img src="assets/icon.png" width="142" alt="Claude via Proxy">
 </p>
 <h1 align="center">Claude via Proxy</h1>
-<p align="center">Launch Claude Desktop through an HTTP proxy on Windows.<br>Firewall rules stay active when the launcher exits.</p>
+<p align="center">Запуск Claude Desktop через HTTP-прокси в Windows.<br>Сетевые правила остаются активными, даже когда лаунчер закрыт.</p>
 <p align="center">
-  <a href="README.md">English</a> &nbsp;·&nbsp; <a href="README.ru.md">Русский</a>
+  <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.0" src="https://img.shields.io/badge/version-2.0.0-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.1" src="https://img.shields.io/badge/version-2.0.1-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
 
-A Claude update can restart the app without proxy flags. The launcher watches for that restart. Windows Firewall independently blocks external connections from the package. Ethernet, VPN and system DNS settings stay unchanged.
+После обновления Claude может запуститься без параметров прокси. Лаунчер отслеживает перезапуск, а брандмауэр блокирует прямые внешние соединения пакета независимо от лаунчера. Настройки Ethernet, VPN и системного DNS не меняются.
 
 > [!IMPORTANT]
-> Requires Claude Desktop **MSIX**, Windows PowerShell **5.1**, administrator access under your own account and an HTTP proxy with a numeric IP and CONNECT support. Package rules affect every user on the PC. Read the [security notes](SECURITY.md) first.
+> Нужны Claude Desktop **MSIX**, Windows PowerShell **5.1**, права администратора в своей учётной записи и HTTP-прокси с IP-адресом и поддержкой CONNECT. Правила пакета действуют для всех пользователей ПК. Перед установкой прочитайте [границы защиты](SECURITY.md).
 
-## Installation
+## Установка
 
-Quit Claude from the system tray. Open **Windows PowerShell as administrator**. Download and review the [script](install.ps1) before running the last line.
+Закройте Claude через меню в трее. Откройте **Windows PowerShell от имени администратора**. Скачайте и просмотрите [скрипт](install.ps1), затем выполните последнюю строку.
 
 ```powershell
-$url = 'https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.0/install.ps1'
+$url = 'https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/install.ps1'
 Invoke-WebRequest -UseBasicParsing $url -OutFile .\install.ps1
 notepad .\install.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 <details>
-<summary>One-line install if you have already reviewed the code</summary>
+<summary>Установка одной командой для тех, кто уже проверил код</summary>
 
-This immediately runs the downloaded code with your current privileges.
+Команда сразу выполняет загруженный код с текущими правами.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.0/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/run.ps1 | iex
 ```
 </details>
 
-Enter the IP, port and username. Password input is hidden. Leave the username empty for an unauthenticated proxy. Upgrades reuse v1 settings. Open **Claude via Proxy** from the desktop or Start menu. Setup prompts are in Russian.
+При первой установке укажите IP, порт и логин. Пароль вводится скрыто. Если авторизация не нужна, оставьте логин пустым. При обновлении с v1 установщик читает существующие параметры. Откройте **Claude via Proxy** на рабочем столе или в меню «Пуск».
 
-## Connection path
+## Маршрут соединения
 
 ```mermaid
 flowchart LR
     A[Claude Desktop] --> B["127.0.0.1 · relay"]
     B -->|CONNECT| C[HTTP proxy]
     C --> D[Claude API]
-    A -.->|Direct| E["Blocked by Windows Firewall"]
+    A -.->|Напрямую| E["Блокировка Windows Firewall"]
     style E fill:#913826,color:#fff,stroke:#f48762
 ```
 
-- **Restart handling.** After exit, the watcher waits three minutes. If a new process lacks proxy flags, it requests a graceful exit and relaunch. You may need to select Quit in the tray. Recovery is limited to two attempts in five minutes.
-- **Credentials.** Windows DPAPI encrypts the saved password for the current user. Do not copy settings between machines.
-- **DNS.** The relay passes hostnames to the proxy. System DNS is not fully isolated. Basic authentication to an HTTP proxy requires a protected network path.
+- **Перезапуск.** После выхода наблюдатель ждёт три минуты. При запуске без нужных параметров он пытается корректно закрыть Claude и открыть его через прокси. Если мешает трей, потребуется выбрать Quit. Лимит — две попытки за пять минут.
+- **Пароль.** Windows DPAPI шифрует пароль для текущего пользователя. Не переносите конфигурацию между компьютерами.
+- **DNS.** Релей передаёт домен прокси. Полная изоляция системного DNS не гарантируется. Авторизация Basic до HTTP-прокси требует защищённого канала.
 
-## Verification and settings
+## Проверка и настройка
 
-Run these commands from the folder containing the downloaded installer.
+Для скачанного файла используйте команды ниже.
 
-| Task | Windows PowerShell |
+| Задача | Windows PowerShell |
 | --- | --- |
-| Check v2 rules and HTTPS without reinstalling | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Check` |
-| Change proxy | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Configure` |
-| Inspect active rules | `Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CVP2-Guard-*'` |
+| Проверить правила v2 и HTTPS без переустановки | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Check` |
+| Сменить прокси | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Configure` |
+| Посмотреть активные правила | `Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CVP2-Guard-*'` |
 
-On a SHA-256 mismatch, wait for a reviewed update. Keep verification enabled. If the proxy is unreachable, check its IP and port. If the previous relay is still active, quit Claude and wait three minutes.
+При ошибке SHA-256 дождитесь проверенного обновления. Не отключайте проверку. При недоступном прокси проверьте IP и порт. Если старый релей ещё работает, закройте Claude и подождите три минуты.
 
-## Removal and rollback
+## Удаление и откат
 
-Quit Claude and wait three minutes. Keep any needed `Backup-*` folders under `%LOCALAPPDATA%\ClaudeViaProxy`. To return to standard launch, delete the Claude via Proxy shortcuts and installation folder. Then remove the project rules in elevated PowerShell. This restores direct network access.
+Полностью закройте Claude и подождите три минуты. В папке `%LOCALAPPDATA%\ClaudeViaProxy` находятся рабочие файлы и копии `Backup-*`. Сохраните нужные копии. Для возврата к обычному запуску удалите ярлыки Claude via Proxy и папку установки. Затем в PowerShell администратора удалите правила проекта. Это снова разрешит прямые подключения.
 
 ```powershell
 Get-NetFirewallRule -Name 'CVP2-Guard-*' |
@@ -79,8 +79,8 @@ Get-NetFirewallRule -Name 'CVP2-Guard-*' |
 
 ---
 
-Independent project, unaffiliated with Anthropic. Setup fetches the [NickVels installer](https://nickvels.ru/proxy/win-desktop.ps1), verifies SHA-256 and combines selected source sections with v2 changes locally. Installation requires access to NickVels and GitHub.
+Независимый проект. Не связан с Anthropic. Установщик получает [исходный скрипт NickVels](https://nickvels.ru/proxy/win-desktop.ps1), сверяет SHA-256 и собирает локальную версию из выбранных частей и изменений v2. Для установки нужен доступ к NickVels и GitHub.
 
-[Security](SECURITY.md) · [Report a bug](https://github.com/przzhk/claude-via-proxy/issues/new/choose) · [Download icon](assets/claude-via-proxy.ico)
+[Безопасность](SECURITY.md) · [Сообщить об ошибке](https://github.com/przzhk/claude-via-proxy/issues/new/choose) · [Скачать значок](assets/claude-via-proxy.ico)
 
 
