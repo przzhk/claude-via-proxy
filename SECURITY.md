@@ -1,0 +1,17 @@
+# Security · Безопасность
+
+**Do not post credentials, config files, IP addresses, logs or screenshots of proxy settings in issues.** Report vulnerabilities through [private reporting](https://github.com/przzhk/claude-via-proxy/security/advisories/new) if available. Otherwise open a request for private contact without technical details.
+
+**Не публикуйте пароли, адреса, конфигурацию, журналы или скриншоты настроек.** Об уязвимости сообщите [приватно](https://github.com/przzhk/claude-via-proxy/security/advisories/new), если функция доступна. Иначе запросите закрытый канал через Issue без технических подробностей.
+
+## Trust boundaries
+
+- Installation requires administrator privileges. Review the installer and its pinned [upstream source](https://nickvels.ru/proxy/win-desktop.ps1). The installer extracts selected code after checking SHA-256. That code runs during the connection test. A hash pins bytes, not trustworthiness.
+- The relay accepts local connections without authentication. Other processes on the same PC can use it. Avoid shared machines. DPAPI protects the stored password under the current Windows account. It cannot protect against processes running as that user.
+- HTTP proxy authentication uses Basic over an unencrypted hop. Only use a trusted, protected path to your proxy. HTTPS protects the tunneled content but the proxy sees the destination and connection metadata.
+- The package rule excludes 127.0.0.1. It does not restrict localhost access to one port. Shared Windows DNS, other local forwarders, external helpers and VM traffic may fall outside the rules. No claim of complete DNS isolation or anonymity.
+- A failed install can leave blocking rules active. See the removal instructions in the README.
+
+## Границы защиты
+
+Установщик запускается с правами администратора. Проверка SHA-256 фиксирует версию исходников. Код из них выполняется при тесте. Релей доступен другим процессам компьютера без пароля. DPAPI защищает пароль на диске в рамках учётной записи. Авторизация Basic на участке до HTTP-прокси не шифруется. Используйте доверённый защищённый канал. Прокси видит адрес назначения. Правила оставляют доступ ко всем портам 127.0.0.1 и не гарантируют изоляцию системной службы DNS, сторонних программ и виртуальных машин.

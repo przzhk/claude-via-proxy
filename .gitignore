@@ -1,0 +1,11 @@
+config*.json
+*.dpapi
+*.log
+*.env
+Backup-*/
+Original-v1/
+*.lnk
+*.etl
+*.pcap*
+Thumbs.db
+.DS_Store
