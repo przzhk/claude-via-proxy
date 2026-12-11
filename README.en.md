@@ -22,7 +22,17 @@ irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/run.ps1 | iex
 
 ## Connection path
 
-![Claude Desktop → Proxy → Claude API](assets/route-en.png)
+![Claude Desktop → local relay → your proxy → Claude services. Windows Firewall blocks direct access. The launcher checks the country via Cloudflare and updates via GitHub.](assets/network-en.png)
+
+<details>
+<summary>Verify the diagram in the source code</summary>
+
+- The [local relay](src/Bridge.cs) forwards the destination to your proxy. Its default address is `127.0.0.1:8899`.
+- [Windows Firewall rules](src/firewall.ps1) restrict outbound connections from the Claude package. See [security boundaries](SECURITY.md) for system DNS limitations.
+- The [country check](src/country.ps1) closes tunnels on a mismatch or failed lookup. These periodic checks cannot verify every request.
+- [Launcher checks](src/update.ps1) use your proxy. The [menu loader](run.ps1) downloads from GitHub over the regular PowerShell connection.
+
+</details>
 
 <p align="center">
   <a href="SECURITY.md"><img src="assets/security-en.svg" alt="Security"></a>

@@ -22,7 +22,17 @@ irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/run.ps1 | iex
 
 ## Маршрут соединения
 
-![Claude Desktop → Прокси → Claude API](assets/route-ru.png)
+![Claude Desktop → локальный релей → ваш прокси → сервисы Claude. Брандмауэр блокирует прямой выход. Лаунчер проверяет страну через Cloudflare и обновления через GitHub.](assets/network-ru.png)
+
+<details>
+<summary>Как проверить схему по коду</summary>
+
+- [Локальный релей](src/Bridge.cs) передаёт адрес назначения вашему прокси. По умолчанию он слушает `127.0.0.1:8899`.
+- [Правила Windows Firewall](src/firewall.ps1) ограничивают исходящие соединения пакета Claude. [Границы защиты](SECURITY.md) включают ограничения системного DNS.
+- [Контроль страны](src/country.ps1) закрывает туннели при несовпадении страны или сбое проверки. Проверка периодическая и не определяет маршрут каждого запроса.
+- [Запросы лаунчера](src/update.ps1) идут через прокси. [Загрузчик меню](run.ps1) обращается к GitHub через обычное подключение PowerShell.
+
+</details>
 
 <p align="center">
   <a href="SECURITY.md"><img src="assets/security-ru.svg" alt="Безопасность"></a>
