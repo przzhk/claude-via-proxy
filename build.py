@@ -8,7 +8,7 @@ def source(name):
     return (root / "src" / name).read_text(encoding="utf-8-sig")
 
 def build():
-    pieces = ["""# Claude via Proxy 2.0.3 | Windows PowerShell 5.1
+    pieces = ["""# Claude via Proxy 2.0.4 | Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$Check,[switch]$Configure)
 $ErrorActionPreference='Stop'

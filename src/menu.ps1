@@ -16,7 +16,7 @@ function Say($msg,$color='Gray'){
 function Bar {Say ('─'*48) DarkGray}
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.3' Cyan
+ Say '✳  Claude via Proxy                         2.0.4' Cyan
  Bar
 }
 function Guard-State {
@@ -53,15 +53,31 @@ function Show-Menu {
 function Confirm-Change($question){
  return (Read-Host "  $question [д/N]") -match '^(д|да|y|yes)$'
 }
+function Test-Watcher {
+ $handle=$null
+ if(![Threading.EventWaitHandle]::TryOpenExisting('Local\CVP2-Wake',[ref]$handle)){return $false}
+ $handle.Dispose()
+ return $true
+}
 function Require-Idle {
+ param([switch]$ChangingProxy)
  if(Get-Process Claude -ErrorAction SilentlyContinue | Where-Object Path -like '*\WindowsApps\Claude_*\*'){
   throw 'Сначала выберите Quit в меню Claude у часов.'
  }
- $h=$null
- if([Threading.EventWaitHandle]::TryOpenExisting('Local\CVP2-Wake',[ref]$h)){
-  $h.Dispose()
-  throw 'Наблюдатель ещё работает. Подождите до трёх минут после выхода из Claude.'
+ if(!(Test-Watcher)){return}
+ if(!$ChangingProxy){throw 'Наблюдатель ещё работает. Подождите до трёх минут после выхода из Claude.'}
+ $stop=$null
+ if(![Threading.EventWaitHandle]::TryOpenExisting('Local\CVP2-StopIdle',[ref]$stop)){
+  if(!(Test-Watcher)){return}
+  throw 'Наблюдатель запускается или работает старая версия. Для версии 2.0.3 дождитесь её выхода один раз (до трёх минут).'
  }
+ try{$null=$stop.Set()}finally{$stop.Dispose()}
+ $timer=[Diagnostics.Stopwatch]::StartNew()
+ while(Test-Watcher){
+  if($timer.ElapsedMilliseconds -gt 3000){throw 'Наблюдатель занят. Проверьте, что Claude закрыт через Quit, и повторите.'}
+  Start-Sleep -Milliseconds 50
+ }
+ Say 'Наблюдатель остановлен. Блокировка остаётся активной.' Green
 }
 function Save-Previous {
  if(!(Test-Path $cfgPath)){return}
@@ -96,14 +112,14 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.3'
+  $link.Description='Claude via Proxy 2.0.4'
   $link.Save()
  }
 }
 function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
  if(!$pkg){throw 'Установите Claude Desktop MSIX для текущего пользователя.'}
  if(!(Get-Command New-NetFirewallRule).Parameters.ContainsKey('PackageFamilyName')){throw 'Windows не поддерживает правила для семейства пакета.'}
- if(!$Check){Require-Idle}
+ if(!$Check){Require-Idle -ChangingProxy:$Configure}
  if($Check -and !(Test-Path $cfgPath)){throw 'Сначала настройте прокси в пункте 1.'}
  $settings=Read-Settings
  if(!$settings){return}
@@ -128,8 +144,9 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   Say 'Готово · Правило пакета и HTTPS проверены.' Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.3')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.0.4')
   $null=[IO.Directory]::CreateDirectory($dir)
+  if($Configure){Require-Idle -ChangingProxy}
   Save-Previous
   foreach($name in $payload){Copy-Item -LiteralPath "$stage\$name" -Destination $dir -Force}
   Write-Links

@@ -7,7 +7,7 @@
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.3" src="https://img.shields.io/badge/version-2.0.3-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.4" src="https://img.shields.io/badge/version-2.0.4-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
@@ -17,7 +17,7 @@
 Закройте Claude через меню в трее. Откройте **Windows PowerShell 5.1** и выполните команду. Если Windows запросит разрешение на настройку брандмауэра, подтвердите его.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.3/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.4/run.ps1 | iex
 ```
 
 **Первый запуск** · Укажите IP и порт HTTP-прокси. Для подключения без авторизации оставьте логин пустым. Пароль вводится скрыто.
@@ -27,9 +27,9 @@ irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.3/run.ps1 | i
 ## Меню
 
 ```text
-  ✳  Claude via Proxy                         2.0.3
+  ✳  Claude via Proxy                         2.0.4
   ────────────────────────────────────────────────
-  Лаунчер     установлен · 2.0.3
+  Лаунчер     установлен · 2.0.4
   Блокировка  правило пакета активно
   HTTPS       не проверено
   ────────────────────────────────────────────────
@@ -62,14 +62,14 @@ flowchart LR
 
 ## Один файл
 
-[Скачать install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.0.3/install.ps1) · Внутри лаунчер, релей, правила и значок. После скачивания GitHub для запуска файла не нужен. Проверка соединения требует доступа к API через прокси.
+[Скачать install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.0.4/install.ps1) · Внутри лаунчер, релей, правила и значок. После скачивания GitHub для запуска файла не нужен. Проверка соединения требует доступа к API через прокси.
 
 ## Настройки и удаление
 
 - **2** проверяет новые данные до замены. Перед изменениями сохраняется копия в `%LOCALAPPDATA%\ClaudeViaProxy\Backup-*`.
 - **5** восстанавливает параметры прокси в той же учётной записи Windows. Текущая версия лаунчера сохраняется.
 - **6** требует ввести `УДАЛИТЬ`. Удаляются ярлыки, рабочие файлы и правила пакета для всех пользователей. Снова станут возможны прямые подключения. Claude Desktop и копии остаются.
-- Перед изменениями выберите Quit в трее. Если наблюдатель ещё активен, подождите до трёх минут.
+- Перед изменениями выберите Quit в трее. Пункт **2** сразу останавливает ожидающий наблюдатель версии 2.0.4. При первом переходе с 2.0.3 старому процессу может понадобиться до трёх минут.
 
 Независимый проект. Не связан с Anthropic.
 

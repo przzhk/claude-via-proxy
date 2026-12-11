@@ -96,12 +96,16 @@ try {
  if(!$ready){throw 'Прокси не прошёл проверку TLS. Запуск отменён.'}
  if($Probe){'Proxy TLS OK';return}
  if(!@(Get-DesktopProcesses).Count){Start-Protected}
+ $stopIdle=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,'Local\CVP2-StopIdle')
+ $signals=[Threading.WaitHandle[]]@($stopIdle,$wake)
  $idle=0;$repairs=@();$ticks=0;$seen=0
  while($true){
- $manual=$wake.WaitOne(2000)
+ $signal=[Threading.WaitHandle]::WaitAny($signals,2000)
+ $manual=$signal -eq 1
  $ticks++
  $apps=@(Get-DesktopProcesses)
  if(!$apps.Count){
+ if($signal -eq 0){break}
  $idle++
  if($manual){Start-Protected;$idle=0}
  elseif($idle -ge 90){break}
@@ -132,4 +136,8 @@ try {
  while(!(Test-Relay)){Start-Sleep 15}
  Start-Protected
  }
-} finally {$bridge.Dispose();$wake.Dispose()}
+} finally {
+ $bridge.Dispose()
+ if($stopIdle){$stopIdle.Dispose()}
+ $wake.Dispose()
+}
