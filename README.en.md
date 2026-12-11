@@ -20,24 +20,9 @@ Quit Claude from the system tray. Open **Windows PowerShell 5.1** and run this c
 irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/run.ps1 | iex
 ```
 
-**First run or option 2** · Paste one proxy line, press Enter, review the address and username, then press Enter to confirm. The entire line is visible while typing, including the password. The review masks the password. Leave blank to return.
-
 ## Connection path
 
-Every launcher start, including a repeat launch or update recovery, requires a fresh HTTPS tunnel. On failure a dialog explains why. Reopen the shortcut after fixing the issue. This check does not verify account access.
-
-```mermaid
-flowchart LR
-    A[Claude Desktop] --> B["127.0.0.1 · relay"]
-    B -->|CONNECT| C[HTTP / HTTPS / SOCKS5]
-    C --> D[Claude API]
-    A -.->|Direct| E["Blocked by Windows Firewall"]
-    style E fill:#913826,color:#fff,stroke:#f48762
-```
-
-- **Restart handling.** After exit, the watcher waits three minutes. If a new process lacks proxy flags, it requests a graceful exit and relaunch. You may need to select Quit in the tray. Recovery is limited to two attempts in five minutes.
-- **Credentials.** Windows DPAPI encrypts the saved password for the current user. Do not copy settings between machines.
-- **DNS.** The relay passes hostnames to the proxy. System DNS is not fully isolated. Basic authentication to an HTTP proxy requires a protected network path.
+![Claude Desktop → Proxy → Claude API](assets/route-en.png)
 
 ## Single-file setup
 
