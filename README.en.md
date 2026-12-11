@@ -7,7 +7,7 @@
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.1.0" src="https://img.shields.io/badge/version-2.1.0-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.2.0" src="https://img.shields.io/badge/version-2.2.0-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
@@ -17,7 +17,7 @@
 Quit Claude from the system tray. Open **Windows PowerShell 5.1** and run this command. Approve the firewall setup prompt if Windows asks.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.1.0/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/run.ps1 | iex
 ```
 
 **First run or option 2** · Paste one proxy line, press Enter, review the address and username, then press Enter to confirm. The entire line is visible while typing, including the password. The review masks the password. Leave blank to return.
@@ -48,11 +48,20 @@ The console uses Russian. Choose a number and press Enter.
 | --- | --- |
 | 1 | Install or upgrade |
 | 2 | Change proxy |
-| 3 | Test HTTPS and display request time in ms |
+| 3 | Check HTTPS, elapsed time, exit IP and country |
 | 4 | Launch Claude |
 | 5 | Restore proxy settings from a backup |
 | 6 | Remove the launcher and its firewall rules |
+| 7 | Turn automatic launcher updates on or off |
 | 0 | Exit |
+
+## Diagnostics and updates
+
+**3 · Connection check.** The HTTPS timer measures a full request. IPinfo reports the exit IP and estimated country through the proxy. Rotating proxies may use another IP for Claude. A failed lookup does not invalidate HTTPS. The launcher does not log the IP.
+
+**7 · Automatic updates.** Enabled by default. After Claude starts, the launcher checks the latest stable GitHub release in the background at most once per day. It verifies the installer SHA-256, replaces the launcher and embedded relay for the next launch, and keeps `launch.previous.ps1`. Elevated launches skip automatic updates.
+
+Both checks use your proxy. The permanent menu command uses PowerShell's regular GitHub connection. Option **1** refreshes all installation files and shortcuts.
 
 ## Connection path
 
@@ -73,14 +82,14 @@ flowchart LR
 
 ## Single-file setup
 
-[Download install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.1.0/install.ps1). The launcher, relay, firewall code and icon are embedded. The downloaded script needs no GitHub access. Its connection test contacts the API through the proxy.
+[Download install.ps1](https://github.com/przzhk/claude-via-proxy/releases/latest/download/install.ps1). The launcher, relay, firewall code and icon are embedded. The downloaded script needs no GitHub access. Its connection test contacts the API through the proxy.
 
 ## Settings and removal
 
 - **2** tests the new proxy before replacing settings. Backups are stored in `%LOCALAPPDATA%\ClaudeViaProxy\Backup-*`.
 - **5** restores proxy settings for the same Windows account and retains the current launcher version.
 - **6** requires typing `УДАЛИТЬ`. It removes launcher files, shortcuts and the package firewall rules for all users, allowing direct traffic again. Claude Desktop and backups remain.
-- Quit Claude from the tray first. Option **2** stops the idle 2.1.0 watcher immediately. A running 2.0.3 watcher may take up to three minutes to exit once during upgrade.
+- Quit Claude from the tray first. Option **2** stops the idle 2.2.0 watcher immediately. A running 2.0.3 watcher may take up to three minutes to exit once during upgrade.
 
 Independent project. Unaffiliated with Anthropic.
 

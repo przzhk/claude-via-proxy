@@ -1,4 +1,5 @@
-param([switch]$Probe,[switch]$CheckOnly)
+param([switch]$Probe,[switch]$CheckOnly,[switch]$Inspect,[int]$UpdatePort)
+$LauncherVersion='2.2.0'
 $ErrorActionPreference='Stop'
 $AppDir=$PSScriptRoot
 # PROTOCOL_HELPER
@@ -19,6 +20,7 @@ function Ask($message){
  return [Windows.Forms.MessageBox]::Show($message,'Claude via Proxy','YesNo','Question') -eq 'Yes'
 }
 trap{
+ if($UpdatePort){exit 1}
  if($Probe -or $CheckOnly){Write-Output $_.Exception.Message}
  else{Alert $_.Exception.Message 'Error'}
  exit 1
@@ -34,9 +36,14 @@ function Get-ClaudeMsix {
 function Get-DesktopProcesses {
  Get-Process -Name Claude -ErrorAction SilentlyContinue | Where-Object {$_.Path -like "$DesktopRoot*__pzs8sxrjxfjjc\*claude.exe"}
 }
+# UPDATE_HELPER
+if($UpdatePort){
+ try{Invoke-LauncherUpdate $UpdatePort}catch{Note 'Update skipped. Current launcher retained.'}
+ return
+}
 $DesktopRoot=Join-Path (Split-Path (Get-ClaudeMsix).Root) 'Claude_'
 $cfg=[IO.File]::ReadAllText((Join-Path $AppDir config.json))|ConvertFrom-Json
-Add-Type -Path (Join-Path $AppDir Bridge.cs)
+Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('BRIDGE_BASE64'))) -Language CSharp
 
 
 function Assert-Guard {
@@ -92,6 +99,7 @@ function Start-Protected {
  $id=[ViaProxy.Bridge]::Launch($pkg.Aumid,($flags -join ' '))
  Note "Запуск с прокси PID $id"
  Start-Sleep 3; if(!@(Get-DesktopProcesses).Count){throw "Claude завершился сразу после запуска. Проверьте совместимость параметров."}
+ try{Start-UpdateCheck $port}catch{Note 'Update check unavailable.'}
 }
 function Get-Main {
  Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object {
@@ -122,7 +130,14 @@ $bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$pas
 $port=$bridge.Port
 $passwordForRelay=$null
 try {
- if($Probe){Assert-Relay;'Proxy TLS OK';return}
+ if($Probe){
+  Assert-Relay
+  'Proxy TLS OK'
+  if($Inspect){
+   try{Get-ExitLocation $port}catch{'LocationUnavailable'}
+  }
+  return
+ }
  if(!@(Get-DesktopProcesses).Count){Start-Protected}
  $stopIdle=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,'Local\CVP2-StopIdle')
  $signals=[Threading.WaitHandle[]]@($stopIdle,$wake)

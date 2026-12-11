@@ -1,4 +1,4 @@
-﻿# Claude via Proxy 2.1.0 | Windows PowerShell 5.1
+﻿# Claude via Proxy 2.2.0 | Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$Check,[switch]$Configure)
 $ErrorActionPreference='Stop'
@@ -16,7 +16,8 @@ function Get-ProxyProtocol($Settings){
 }
 
 $files['launch.ps1']=@'
-param([switch]$Probe,[switch]$CheckOnly)
+param([switch]$Probe,[switch]$CheckOnly,[switch]$Inspect,[int]$UpdatePort)
+$LauncherVersion='2.2.0'
 $ErrorActionPreference='Stop'
 $AppDir=$PSScriptRoot
 function Get-ProxyProtocol($Settings){
@@ -47,6 +48,7 @@ function Ask($message){
  return [Windows.Forms.MessageBox]::Show($message,'Claude via Proxy','YesNo','Question') -eq 'Yes'
 }
 trap{
+ if($UpdatePort){exit 1}
  if($Probe -or $CheckOnly){Write-Output $_.Exception.Message}
  else{Alert $_.Exception.Message 'Error'}
  exit 1
@@ -62,9 +64,99 @@ function Get-ClaudeMsix {
 function Get-DesktopProcesses {
  Get-Process -Name Claude -ErrorAction SilentlyContinue | Where-Object {$_.Path -like "$DesktopRoot*__pzs8sxrjxfjjc\*claude.exe"}
 }
+# All launcher-side requests go through the local CONNECT relay. No direct fallback.
+function Request-ThroughRelay([int]$RelayPort,[string]$Url,[string]$OutputFile){
+ if($RelayPort -lt 1 -or $RelayPort -gt 65535){throw 'Invalid relay port'}
+ $opts=@('-q','--silent','--fail','--proto','=https','--noproxy','no-bypass.invalid',
+  '--proxy',"http://127.0.0.1:$RelayPort",'--user-agent','Claude-via-Proxy',
+  '--max-time','10','--max-filesize','2097152')
+ if($OutputFile){$opts+=@('--output',$OutputFile)}
+ $response=& "$env:SystemRoot\System32\curl.exe" @opts $Url 2>$null
+ if($LASTEXITCODE){throw 'Relay request failed'}
+ if(!$OutputFile){return ($response -join [Environment]::NewLine)}
+}
+function Get-ExitLocation([int]$RelayPort){
+ $info=Request-ThroughRelay $RelayPort 'https://ipinfo.io/json' | ConvertFrom-Json
+ $ip=[string]$info.ip -as [ipaddress]
+ if(!$ip -or $info.country -cnotmatch '^[A-Z]{2}$'){throw 'Location unavailable'}
+ "ExitIP=$($ip.ToString())"
+ "Country=$($info.country)"
+}
+function Test-UpdateDue {
+ if(Test-Path "$AppDir\updates.off"){return $false}
+ $stamp=Join-Path $AppDir 'update-check.txt'
+ if(!(Test-Path $stamp)){return $true}
+ return (Get-Item $stamp).LastWriteTimeUtc -lt [datetime]::UtcNow.AddDays(-1)
+}
+function Start-UpdateCheck([int]$RelayPort){
+ if(!(Test-UpdateDue)){return}
+ $argv='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$AppDir+'\launch.ps1" -UpdatePort '+$RelayPort
+ Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList $argv -WindowStyle Hidden
+}
+function Get-StableRelease($Release,[version]$Current){
+ if($Release.draft -ne $false -or $Release.prerelease -ne $false -or
+    $Release.tag_name -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$'){throw 'Not a stable release'}
+ $next=[version]$Release.tag_name.Substring(1)
+ if($next -le $Current){return}
+ $asset=@($Release.assets | Where-Object {$_.name -ceq 'install.ps1' -and $_.state -eq 'uploaded'})
+ if($asset.Count -ne 1 -or $asset[0].digest -notmatch '^sha256:[0-9a-f]{64}$'){throw 'Missing SHA-256'}
+ [pscustomobject]@{Version=$next.ToString();Hash=$asset[0].digest.Substring(7)}
+}
+function Read-VerifiedLauncher($Path,$Release){
+ $bytes=[IO.File]::ReadAllBytes($Path)
+ $sha=[Security.Cryptography.SHA256]::Create()
+ try{$actual=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
+ if($actual -ne $Release.Hash){throw 'Checksum mismatch'}
+ # The installer is data. Extract only its literal launcher block.
+ $body=[Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n","`n")
+ $prefix='$files[''launch.ps1'']=@'''+ "`n"
+ $pos=$body.IndexOf($prefix,[StringComparison]::Ordinal)
+ if($pos -lt 0){throw 'Launcher missing'}
+ $pos+=$prefix.Length
+ $end=$body.IndexOf("`n'@`n",$pos,[StringComparison]::Ordinal)
+ if($end -le $pos){throw 'Incomplete launcher'}
+ $launcher=$body.Substring($pos,$end-$pos)
+ $marker='$LauncherVersion='''+$Release.Version+''''
+ if(!$launcher.Contains($marker) -or !$launcher.Contains('ViaProxy.Bridge')){throw 'Invalid launcher version'}
+ [void][scriptblock]::Create($launcher)
+ return $launcher
+}
+function Invoke-LauncherUpdate([int]$RelayPort){
+ if(!(Test-UpdateDue)){return}
+ $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+ if($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){return}
+ $active=Join-Path $AppDir launch.ps1
+ $verFile=Join-Path $AppDir version.txt
+ $original=(Get-FileHash $active).Hash
+ if([IO.File]::ReadAllText($verFile).Trim() -ne $LauncherVersion){return}
+ $stamp=Join-Path $AppDir update-check.txt
+ [IO.File]::WriteAllText($stamp,'pending')
+ $api='https://api.github.com/repos/przzhk/claude-via-proxy/releases/latest'
+ $release=Get-StableRelease (Request-ThroughRelay $RelayPort $api | ConvertFrom-Json) ([version]$LauncherVersion)
+ if(!$release){[IO.File]::WriteAllText($stamp,'current');return}
+ $tmp=Join-Path $AppDir ([guid]::NewGuid().ToString('N')+'.tmp')
+ try{
+  $url="https://raw.githubusercontent.com/przzhk/claude-via-proxy/v$($release.Version)/install.ps1"
+  Request-ThroughRelay $RelayPort $url $tmp
+  $launch=Read-VerifiedLauncher $tmp $release
+  [IO.File]::WriteAllText($tmp,$launch,[Text.Encoding]::UTF8)
+  if((Test-Path "$AppDir\updates.off") -or (Get-FileHash $active).Hash -ne $original){return}
+  $backup=Join-Path $AppDir 'launch.previous.ps1'
+  [IO.File]::Replace($tmp,$active,$backup)
+  try{[IO.File]::WriteAllText($verFile,$release.Version)}
+  catch{[IO.File]::Copy($backup,$active,$true);throw}
+  [IO.File]::WriteAllText($stamp,'updated')
+  Note "Launcher updated to $($release.Version)"
+ }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}}
+}
+
+if($UpdatePort){
+ try{Invoke-LauncherUpdate $UpdatePort}catch{Note 'Update skipped. Current launcher retained.'}
+ return
+}
 $DesktopRoot=Join-Path (Split-Path (Get-ClaudeMsix).Root) 'Claude_'
 $cfg=[IO.File]::ReadAllText((Join-Path $AppDir config.json))|ConvertFrom-Json
-Add-Type -Path (Join-Path $AppDir Bridge.cs)
+Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('dXNpbmcgU3lzdGVtOwp1c2luZyBTeXN0ZW0uSU87CnVzaW5nIFN5c3RlbS5OZXQ7CnVzaW5nIFN5c3RlbS5OZXQuU29ja2V0czsKdXNpbmcgU3lzdGVtLlRleHQ7CnVzaW5nIFN5c3RlbS5UaHJlYWRpbmc7CnVzaW5nIFN5c3RlbS5UaHJlYWRpbmcuVGFza3M7CnVzaW5nIFN5c3RlbS5SdW50aW1lLkludGVyb3BTZXJ2aWNlczsKCm5hbWVzcGFjZSBWaWFQcm94eSB7CiAgICBbQ29tSW1wb3J0LCBHdWlkKCIyRTk0MTE0MS03Rjk3LTQ3NTYtQkExRC05REVDREU4OTRBM0QiKSwKICAgICBJbnRlcmZhY2VUeXBlKENvbUludGVyZmFjZVR5cGUuSW50ZXJmYWNlSXNJVW5rbm93bildCiAgICBpbnRlcmZhY2UgSUFjdGl2YXRlIHsKICAgICAgICBbUHJlc2VydmVTaWddIGludCBBY3RpdmF0ZUFwcGxpY2F0aW9uKAogICAgICAgICAgICBbTWFyc2hhbEFzKFVubWFuYWdlZFR5cGUuTFBXU3RyKV0gc3RyaW5nIGFwcCwKICAgICAgICAgICAgW01hcnNoYWxBcyhVbm1hbmFnZWRUeXBlLkxQV1N0cildIHN0cmluZyBhcmdzLCB1aW50IGZsYWdzLCBvdXQgdWludCBwaWQpOwogICAgfQogICAgcHVibGljIHNlYWxlZCBjbGFzcyBCcmlkZ2UgOiBJRGlzcG9zYWJsZSB7CiAgICAgICAgcHVibGljIHN0YXRpYyB1aW50IExhdW5jaChzdHJpbmcgYXBwLCBzdHJpbmcgYXJncykgewogICAgICAgICAgICBvYmplY3Qgb2JqID0gQWN0aXZhdG9yLkNyZWF0ZUluc3RhbmNlKFR5cGUuR2V0VHlwZUZyb21DTFNJRCgKICAgICAgICAgICAgICAgIG5ldyBHdWlkKCI0NUJBMTI3RC0xMEE4LTQ2RUEtOEFCNy01NkVBOTA3ODk0M0MiKSkpOwogICAgICAgICAgICB0cnkgewogICAgICAgICAgICAgICAgdWludCBwaWQ7CiAgICAgICAgICAgICAgICBNYXJzaGFsLlRocm93RXhjZXB0aW9uRm9ySFIoKChJQWN0aXZhdGUpb2JqKS5BY3RpdmF0ZUFwcGxpY2F0aW9uKGFwcCxhcmdzLDAsb3V0IHBpZCkpOwogICAgICAgICAgICAgICAgcmV0dXJuIHBpZDsKICAgICAgICAgICAgfSBmaW5hbGx5IHsgTWFyc2hhbC5SZWxlYXNlQ29tT2JqZWN0KG9iaik7IH0KICAgICAgICB9CiAgICAgICAgcmVhZG9ubHkgSVBFbmRQb2ludCBlbmRwb2ludDsKICAgICAgICByZWFkb25seSBzdHJpbmcgcHJvdG9jb2w7CiAgICAgICAgcmVhZG9ubHkgYnl0ZVtdIGNyZWRlbnRpYWxzOwogICAgICAgIHJlYWRvbmx5IFRjcExpc3RlbmVyIGxpc3RlbmVyOwogICAgICAgIHJlYWRvbmx5IFNlbWFwaG9yZVNsaW0gc2xvdHMgPSBuZXcgU2VtYXBob3JlU2xpbSg5Nik7CiAgICAgICAgcHVibGljIGludCBUdW5uZWxzOwogICAgICAgIHB1YmxpYyB2b2xhdGlsZSBpbnQgTGFzdFN0YXR1czsKICAgICAgICBwdWJsaWMgaW50IFBvcnQgeyBnZXQgeyByZXR1cm4gKChJUEVuZFBvaW50KWxpc3RlbmVyLkxvY2FsRW5kcG9pbnQpLlBvcnQ7IH0gfQogICAgICAgIHB1YmxpYyBCcmlkZ2Uoc3RyaW5nIGlwLGludCBwb3J0LHN0cmluZyB1c2VyLHN0cmluZyBwYXNzd29yZCxpbnQgbG9jYWwsc3RyaW5nIHNjaGVtZSkgewogICAgICAgICAgICBwcm90b2NvbD1zY2hlbWUuVG9Mb3dlckludmFyaWFudCgpOwogICAgICAgICAgICBpZihwcm90b2NvbCE9Imh0dHAiICYmIHByb3RvY29sIT0iaHR0cHMiICYmIHByb3RvY29sIT0ic29ja3M1IikKICAgICAgICAgICAgICAgIHRocm93IG5ldyBBcmd1bWVudEV4Y2VwdGlvbigiVW5zdXBwb3J0ZWQgcHJveHkgcHJvdG9jb2wiKTsKICAgICAgICAgICAgZW5kcG9pbnQgPSBuZXcgSVBFbmRQb2ludChJUEFkZHJlc3MuUGFyc2UoaXApLHBvcnQpOwogICAgICAgICAgICBpZighU3RyaW5nLklzTnVsbE9yRW1wdHkodXNlcikpIHsKICAgICAgICAgICAgICAgIGNyZWRlbnRpYWxzPXByb3RvY29sPT0ic29ja3M1IiA/IFNvY2tzQ3JlZGVudGlhbHModXNlcixwYXNzd29yZCkgOgogICAgICAgICAgICAgICAgICAgIEVuY29kaW5nLkFTQ0lJLkdldEJ5dGVzKCJQcm94eS1BdXRob3JpemF0aW9uOiBCYXNpYyAiICsKICAgICAgICAgICAgICAgICAgICAgICAgQ29udmVydC5Ub0Jhc2U2NFN0cmluZyhFbmNvZGluZy5VVEY4LkdldEJ5dGVzKHVzZXIrIjoiK3Bhc3N3b3JkKSkgKyAiXHJcbiIpOwogICAgICAgICAgICB9CiAgICAgICAgICAgIGxpc3RlbmVyID0gbmV3IFRjcExpc3RlbmVyKElQQWRkcmVzcy5Mb29wYmFjayxsb2NhbCk7CiAgICAgICAgICAgIGxpc3RlbmVyLkV4Y2x1c2l2ZUFkZHJlc3NVc2UgPSB0cnVlOwogICAgICAgICAgICBsaXN0ZW5lci5TdGFydCgpOwogICAgICAgICAgICBsaXN0ZW5lci5CZWdpbkFjY2VwdFRjcENsaWVudChBY2NlcHQsbnVsbCk7CiAgICAgICAgfQogICAgICAgIHB1YmxpYyB2b2lkIERpc3Bvc2UoKSB7IGxpc3RlbmVyLlN0b3AoKTsgfQogICAgICAgIHZvaWQgQWNjZXB0KElBc3luY1Jlc3VsdCBhcikgewogICAgICAgICAgICBUY3BDbGllbnQgY2xpZW50ID0gbnVsbDsKICAgICAgICAgICAgdHJ5IHsKICAgICAgICAgICAgICAgIGNsaWVudCA9IGxpc3RlbmVyLkVuZEFjY2VwdFRjcENsaWVudChhcik7CiAgICAgICAgICAgICAgICBsaXN0ZW5lci5CZWdpbkFjY2VwdFRjcENsaWVudChBY2NlcHQsbnVsbCk7CiAgICAgICAgICAgICAgICBpZiAoIXNsb3RzLldhaXQoMCkpIHsgY2xpZW50LkNsb3NlKCk7IHJldHVybjsgfQogICAgICAgICAgICAgICAgU2VydmUoY2xpZW50KTsKICAgICAgICAgICAgfSBjYXRjaCB7IGlmIChjbGllbnQgIT0gbnVsbCkgY2xpZW50LkNsb3NlKCk7IH0KICAgICAgICB9CiAgICAgICAgLy8gRG8gbm90IGJ1ZmZlciBiZXlvbmQgdGhlIGhlYWRlciBib3VuZGFyeTogdGhlIG5leHQgYnl0ZXMgY2FuIGJlIFRMUy4KICAgICAgICBzdGF0aWMgc3RyaW5nIEZpcnN0TGluZShTdHJlYW0gc3RyZWFtKSB7CiAgICAgICAgICAgIHZhciBidWYgPSBuZXcgYnl0ZVsxNjM4NF07CiAgICAgICAgICAgIGZvciAoaW50IG49MDtuPGJ1Zi5MZW5ndGg7bisrKSB7CiAgICAgICAgICAgICAgICBpbnQgYz1zdHJlYW0uUmVhZEJ5dGUoKTsKICAgICAgICAgICAgICAgIGlmIChjPDApIGJyZWFrOwogICAgICAgICAgICAgICAgYnVmW25dPShieXRlKWM7CiAgICAgICAgICAgICAgICBpZiAobj49MyAmJiBjPT0xMCAmJiBidWZbbi0xXT09MTMgJiYgYnVmW24tMl09PTEwICYmIGJ1ZltuLTNdPT0xMykKICAgICAgICAgICAgICAgICAgICByZXR1cm4gRW5jb2RpbmcuQVNDSUkuR2V0U3RyaW5nKGJ1ZiwwLG4rMSkuU3BsaXQoJ1xyJylbMF07CiAgICAgICAgICAgIH0KICAgICAgICAgICAgdGhyb3cgbmV3IEludmFsaWREYXRhRXhjZXB0aW9uKCk7CiAgICAgICAgfQogICAgICAgIHN0YXRpYyB2b2lkIFNlbmQoU3RyZWFtIHN0cmVhbSxzdHJpbmcgbWVzc2FnZSkgewogICAgICAgICAgICBieXRlW10gYj1FbmNvZGluZy5BU0NJSS5HZXRCeXRlcyhtZXNzYWdlKTsKICAgICAgICAgICAgc3RyZWFtLldyaXRlKGIsMCxiLkxlbmd0aCk7CiAgICAgICAgfQogICAgICAgIHN0YXRpYyBieXRlW10gU29ja3NDcmVkZW50aWFscyhzdHJpbmcgdXNlcixzdHJpbmcgcGFzc3dvcmQpIHsKICAgICAgICAgICAgYnl0ZVtdIHU9RW5jb2RpbmcuVVRGOC5HZXRCeXRlcyh1c2VyKSwgcD1FbmNvZGluZy5VVEY4LkdldEJ5dGVzKHBhc3N3b3JkKTsKICAgICAgICAgICAgaWYodS5MZW5ndGg+MjU1IHx8IHAuTGVuZ3RoPDEgfHwgcC5MZW5ndGg+MjU1KSB0aHJvdyBuZXcgQXJndW1lbnRFeGNlcHRpb24oIlNPQ0tTNSBjcmVkZW50aWFscyBtdXN0IGJlIDEtMjU1IGJ5dGVzIik7CiAgICAgICAgICAgIGJ5dGVbXSBwYWNrZXQ9bmV3IGJ5dGVbMyt1Lkxlbmd0aCtwLkxlbmd0aF07CiAgICAgICAgICAgIHBhY2tldFswXT0xOwogICAgICAgICAgICBwYWNrZXRbMV09KGJ5dGUpdS5MZW5ndGg7CiAgICAgICAgICAgIHUuQ29weVRvKHBhY2tldCwyKTsKICAgICAgICAgICAgcGFja2V0WzIrdS5MZW5ndGhdPShieXRlKXAuTGVuZ3RoOwogICAgICAgICAgICBwLkNvcHlUbyhwYWNrZXQsMyt1Lkxlbmd0aCk7CiAgICAgICAgICAgIHJldHVybiBwYWNrZXQ7CiAgICAgICAgfQogICAgICAgIHN0YXRpYyBieXRlW10gUmVhZEV4YWN0KFN0cmVhbSBzLGludCBjb3VudCkgewogICAgICAgICAgICBieXRlW10gZGF0YT1uZXcgYnl0ZVtjb3VudF07CiAgICAgICAgICAgIGZvcihpbnQgcG9zPTA7cG9zPGNvdW50OykgewogICAgICAgICAgICAgICAgaW50IG49cy5SZWFkKGRhdGEscG9zLGNvdW50LXBvcyk7CiAgICAgICAgICAgICAgICBpZihuPT0wKSB0aHJvdyBuZXcgRW5kT2ZTdHJlYW1FeGNlcHRpb24oKTsKICAgICAgICAgICAgICAgIHBvcys9bjsKICAgICAgICAgICAgfQogICAgICAgICAgICByZXR1cm4gZGF0YTsKICAgICAgICB9CiAgICAgICAgdm9pZCBGYWlsKGludCBzdGF0dXMpIHsKICAgICAgICAgICAgTGFzdFN0YXR1cz1zdGF0dXM7CiAgICAgICAgICAgIHRocm93IG5ldyBJbnZhbGlkRGF0YUV4Y2VwdGlvbigpOwogICAgICAgIH0KICAgICAgICAvLyBSRkMgMTkyOCBDT05ORUNUIG9ubHkuIE5ldmVyIHJlc29sdmUgYSBkZXN0aW5hdGlvbiBob3N0bmFtZSBvbiB0aGlzIGNvbXB1dGVyLgogICAgICAgIHZvaWQgT3BlblNvY2tzKFN0cmVhbSBzLHN0cmluZyBob3N0LGludCBwb3J0KSB7CiAgICAgICAgICAgIGJ5dGUgbWV0aG9kPShieXRlKShjcmVkZW50aWFscz09bnVsbCA/IDAgOiAyKTsKICAgICAgICAgICAgcy5Xcml0ZShuZXcgYnl0ZVtdezUsMSxtZXRob2R9LDAsMyk7CiAgICAgICAgICAgIHZhciBncmVldGluZz1SZWFkRXhhY3QocywyKTsKICAgICAgICAgICAgaWYoZ3JlZXRpbmdbMF0hPTUpIEZhaWwoLTEwKTsKICAgICAgICAgICAgaWYoZ3JlZXRpbmdbMV0hPW1ldGhvZCkgRmFpbCgtMTEpOwogICAgICAgICAgICBpZihjcmVkZW50aWFscyE9bnVsbCkgewogICAgICAgICAgICAgICAgcy5Xcml0ZShjcmVkZW50aWFscywwLGNyZWRlbnRpYWxzLkxlbmd0aCk7CiAgICAgICAgICAgICAgICB2YXIgYXV0aD1SZWFkRXhhY3QocywyKTsKICAgICAgICAgICAgICAgIGlmKGF1dGhbMF0hPTEgfHwgYXV0aFsxXSE9MCkgRmFpbCgtMTIpOwogICAgICAgICAgICB9CiAgICAgICAgICAgIElQQWRkcmVzcyBpcDsKICAgICAgICAgICAgdXNpbmcodmFyIHJlcXVlc3Q9bmV3IE1lbW9yeVN0cmVhbSgpKSB7CiAgICAgICAgICAgICAgICByZXF1ZXN0LldyaXRlKG5ldyBieXRlW117NSwxLDB9LDAsMyk7CiAgICAgICAgICAgICAgICBpZihJUEFkZHJlc3MuVHJ5UGFyc2UoaG9zdCxvdXQgaXApKSB7CiAgICAgICAgICAgICAgICAgICAgYnl0ZVtdIGFkZHJlc3M9aXAuR2V0QWRkcmVzc0J5dGVzKCk7CiAgICAgICAgICAgICAgICAgICAgcmVxdWVzdC5Xcml0ZUJ5dGUoKGJ5dGUpKGFkZHJlc3MuTGVuZ3RoPT00ID8gMSA6IDQpKTsKICAgICAgICAgICAgICAgICAgICByZXF1ZXN0LldyaXRlKGFkZHJlc3MsMCxhZGRyZXNzLkxlbmd0aCk7CiAgICAgICAgICAgICAgICB9IGVsc2UgewogICAgICAgICAgICAgICAgICAgIGJ5dGVbXSBkb21haW49RW5jb2RpbmcuQVNDSUkuR2V0Qnl0ZXMoaG9zdCk7CiAgICAgICAgICAgICAgICAgICAgaWYoZG9tYWluLkxlbmd0aD09MCB8fCBkb21haW4uTGVuZ3RoPjI1NSkgRmFpbCgtMTApOwogICAgICAgICAgICAgICAgICAgIHJlcXVlc3QuV3JpdGVCeXRlKDMpOwogICAgICAgICAgICAgICAgICAgIHJlcXVlc3QuV3JpdGVCeXRlKChieXRlKWRvbWFpbi5MZW5ndGgpOwogICAgICAgICAgICAgICAgICAgIHJlcXVlc3QuV3JpdGUoZG9tYWluLDAsZG9tYWluLkxlbmd0aCk7CiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICByZXF1ZXN0LldyaXRlQnl0ZSgoYnl0ZSkocG9ydD4+OCkpOwogICAgICAgICAgICAgICAgcmVxdWVzdC5Xcml0ZUJ5dGUoKGJ5dGUpKHBvcnQmMjU1KSk7CiAgICAgICAgICAgICAgICByZXF1ZXN0LldyaXRlVG8ocyk7CiAgICAgICAgICAgIH0KICAgICAgICAgICAgdmFyIHJlcGx5PVJlYWRFeGFjdChzLDQpOwogICAgICAgICAgICBpZihyZXBseVswXSE9NSB8fCByZXBseVsyXSE9MCkgRmFpbCgtMTApOwogICAgICAgICAgICBpZihyZXBseVsxXSE9MCkgRmFpbCgtMTAwLXJlcGx5WzFdKTsKICAgICAgICAgICAgaW50IHNpemU9cmVwbHlbM109PTEgPyA0IDogcmVwbHlbM109PTQgPyAxNiA6IHJlcGx5WzNdPT0zID8gUmVhZEV4YWN0KHMsMSlbMF0gOiAwOwogICAgICAgICAgICBpZihzaXplPT0wKSBGYWlsKC0xMCk7CiAgICAgICAgICAgIFJlYWRFeGFjdChzLHNpemUrMik7CiAgICAgICAgICAgIExhc3RTdGF0dXM9MjAwOwogICAgICAgIH0KICAgICAgICBTdHJlYW0gT3BlblR1bm5lbChTdHJlYW0gcmVtb3RlLHN0cmluZyBhdXRob3JpdHksaW50IHNlcGFyYXRvcixpbnQgcG9ydCkgewogICAgICAgICAgICBpZihwcm90b2NvbD09InNvY2tzNSIpIHsKICAgICAgICAgICAgICAgIE9wZW5Tb2NrcyhyZW1vdGUsYXV0aG9yaXR5LlN1YnN0cmluZygwLHNlcGFyYXRvcikuVHJpbSgnWycsJ10nKSxwb3J0KTsKICAgICAgICAgICAgICAgIHJldHVybiByZW1vdGU7CiAgICAgICAgICAgIH0KICAgICAgICAgICAgaWYocHJvdG9jb2w9PSJodHRwcyIpIHsKICAgICAgICAgICAgICAgIHZhciBzZWN1cmU9bmV3IFN5c3RlbS5OZXQuU2VjdXJpdHkuU3NsU3RyZWFtKHJlbW90ZSxmYWxzZSk7CiAgICAgICAgICAgICAgICBzZWN1cmUuQXV0aGVudGljYXRlQXNDbGllbnQoZW5kcG9pbnQuQWRkcmVzcy5Ub1N0cmluZygpKTsKICAgICAgICAgICAgICAgIHJlbW90ZT1zZWN1cmU7CiAgICAgICAgICAgIH0KICAgICAgICAgICAgU2VuZChyZW1vdGUsIkNPTk5FQ1QgIithdXRob3JpdHkrIiBIVFRQLzEuMVxyXG5Ib3N0OiAiK2F1dGhvcml0eSsiXHJcbiIpOwogICAgICAgICAgICBpZihjcmVkZW50aWFscyE9bnVsbCkgcmVtb3RlLldyaXRlKGNyZWRlbnRpYWxzLDAsY3JlZGVudGlhbHMuTGVuZ3RoKTsKICAgICAgICAgICAgU2VuZChyZW1vdGUsIlxyXG4iKTsKICAgICAgICAgICAgc3RyaW5nW10gcmVzcG9uc2U9Rmlyc3RMaW5lKHJlbW90ZSkuU3BsaXQoJyAnKTsKICAgICAgICAgICAgaW50IHN0YXR1cz1pbnQuUGFyc2UocmVzcG9uc2VbMV0pOwogICAgICAgICAgICBMYXN0U3RhdHVzPXN0YXR1czsKICAgICAgICAgICAgaWYoc3RhdHVzPDIwMCB8fCBzdGF0dXM+PTMwMCkgdGhyb3cgbmV3IElPRXhjZXB0aW9uKCk7CiAgICAgICAgICAgIHJldHVybiByZW1vdGU7CiAgICAgICAgfQogICAgICAgIGFzeW5jIHZvaWQgU2VydmUoVGNwQ2xpZW50IGNsaWVudCkgewogICAgICAgICAgICBib29sIG9wZW5lZD1mYWxzZTsKICAgICAgICAgICAgdHJ5IHsKICAgICAgICAgICAgICAgIGNsaWVudC5SZWNlaXZlVGltZW91dD0xMDAwMDsKICAgICAgICAgICAgICAgIE5ldHdvcmtTdHJlYW0gbG9jYWw9Y2xpZW50LkdldFN0cmVhbSgpOwogICAgICAgICAgICAgICAgc3RyaW5nW10gcmVxdWVzdD1GaXJzdExpbmUobG9jYWwpLlNwbGl0KCcgJyk7CiAgICAgICAgICAgICAgICBpZihyZXF1ZXN0Lkxlbmd0aCE9MyB8fCByZXF1ZXN0WzBdIT0iQ09OTkVDVCIpIHsKICAgICAgICAgICAgICAgICAgICBTZW5kKGxvY2FsLCJIVFRQLzEuMSA0MDUgTWV0aG9kIE5vdCBBbGxvd2VkXHJcbkNvbm5lY3Rpb246IGNsb3NlXHJcblxyXG4iKTsKICAgICAgICAgICAgICAgICAgICByZXR1cm47CiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICBzdHJpbmcgYXV0aG9yaXR5PXJlcXVlc3RbMV07CiAgICAgICAgICAgICAgICBpZighU3lzdGVtLlRleHQuUmVndWxhckV4cHJlc3Npb25zLlJlZ2V4LklzTWF0Y2goYXV0aG9yaXR5LAogICAgICAgICAgICAgICAgICAgIEAiXEEoPzpbQS1aYS16MC05Ll8tXSt8XFtbMC05QS1GYS1mOl0rXF0pOlswLTldezEsNX1ceiIpKSByZXR1cm47CiAgICAgICAgICAgICAgICBpbnQgc2VwYXJhdG9yPWF1dGhvcml0eS5MYXN0SW5kZXhPZignOicpOwogICAgICAgICAgICAgICAgaW50IHBvcnQ9aW50LlBhcnNlKGF1dGhvcml0eS5TdWJzdHJpbmcoc2VwYXJhdG9yKzEpKTsKICAgICAgICAgICAgICAgIGlmKHBvcnQ8MSB8fCBwb3J0PjY1NTM1KSByZXR1cm47CiAgICAgICAgICAgICAgICB1c2luZyh2YXIgdXBzdHJlYW09bmV3IFRjcENsaWVudChlbmRwb2ludC5BZGRyZXNzRmFtaWx5KSkgewogICAgICAgICAgICAgICAgICAgIHZhciBkaWFsPXVwc3RyZWFtLkNvbm5lY3RBc3luYyhlbmRwb2ludC5BZGRyZXNzLGVuZHBvaW50LlBvcnQpOwogICAgICAgICAgICAgICAgICAgIGlmKGF3YWl0IFRhc2suV2hlbkFueShkaWFsLFRhc2suRGVsYXkoOTAwMCkpIT1kaWFsKSB0aHJvdyBuZXcgVGltZW91dEV4Y2VwdGlvbigpOwogICAgICAgICAgICAgICAgICAgIGF3YWl0IGRpYWw7CiAgICAgICAgICAgICAgICAgICAgdXBzdHJlYW0uUmVjZWl2ZVRpbWVvdXQ9MTAwMDA7CiAgICAgICAgICAgICAgICAgICAgU3RyZWFtIHJlbW90ZT1PcGVuVHVubmVsKHVwc3RyZWFtLkdldFN0cmVhbSgpLGF1dGhvcml0eSxzZXBhcmF0b3IscG9ydCk7CiAgICAgICAgICAgICAgICAgICAgY2xpZW50LlJlY2VpdmVUaW1lb3V0PXVwc3RyZWFtLlJlY2VpdmVUaW1lb3V0PTA7CiAgICAgICAgICAgICAgICAgICAgU2VuZChsb2NhbCwiSFRUUC8xLjEgMjAwIENvbm5lY3Rpb24gRXN0YWJsaXNoZWRcclxuXHJcbiIpOwogICAgICAgICAgICAgICAgICAgIG9wZW5lZD10cnVlOwogICAgICAgICAgICAgICAgICAgIEludGVybG9ja2VkLkluY3JlbWVudChyZWYgVHVubmVscyk7CiAgICAgICAgICAgICAgICAgICAgdmFyIG91dGJvdW5kPWxvY2FsLkNvcHlUb0FzeW5jKHJlbW90ZSk7CiAgICAgICAgICAgICAgICAgICAgdmFyIGluYm91bmQ9cmVtb3RlLkNvcHlUb0FzeW5jKGxvY2FsKTsKICAgICAgICAgICAgICAgICAgICBhd2FpdCBUYXNrLldoZW5Bbnkob3V0Ym91bmQsaW5ib3VuZCk7CiAgICAgICAgICAgICAgICAgICAgdXBzdHJlYW0uQ2xvc2UoKTsKICAgICAgICAgICAgICAgICAgICBjbGllbnQuQ2xvc2UoKTsKICAgICAgICAgICAgICAgICAgICBhd2FpdCBUYXNrLldoZW5BbGwob3V0Ym91bmQsaW5ib3VuZCk7CiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0gY2F0Y2ggKEV4Y2VwdGlvbiBlcnJvcikgewogICAgICAgICAgICAgICAgaWYgKCFvcGVuZWQgJiYgTGFzdFN0YXR1cyA9PSAwKSB7CiAgICAgICAgICAgICAgICAgICAgaWYgKGVycm9yIGlzIFN5c3RlbS5TZWN1cml0eS5BdXRoZW50aWNhdGlvbi5BdXRoZW50aWNhdGlvbkV4Y2VwdGlvbikgTGFzdFN0YXR1cz0tMTsKICAgICAgICAgICAgICAgICAgICBlbHNlIGlmIChlcnJvciBpcyBUaW1lb3V0RXhjZXB0aW9uKSBMYXN0U3RhdHVzPS0yOwogICAgICAgICAgICAgICAgICAgIGVsc2UgaWYgKGVycm9yIGlzIFNvY2tldEV4Y2VwdGlvbikgTGFzdFN0YXR1cz0tMzsKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgIGlmKCFvcGVuZWQpIHRyeSB7IFNlbmQoY2xpZW50LkdldFN0cmVhbSgpLCJIVFRQLzEuMSA1MDIgQmFkIEdhdGV3YXlcclxuQ29ubmVjdGlvbjogY2xvc2VcclxuXHJcbiIpOyB9IGNhdGNoIHt9CiAgICAgICAgICAgIH0gZmluYWxseSB7IGNsaWVudC5DbG9zZSgpOyBzbG90cy5SZWxlYXNlKCk7IH0KICAgICAgICB9CiAgICB9Cn0K'))) -Language CSharp
 
 
 function Assert-Guard {
@@ -120,6 +212,7 @@ function Start-Protected {
  $id=[ViaProxy.Bridge]::Launch($pkg.Aumid,($flags -join ' '))
  Note "Запуск с прокси PID $id"
  Start-Sleep 3; if(!@(Get-DesktopProcesses).Count){throw "Claude завершился сразу после запуска. Проверьте совместимость параметров."}
+ try{Start-UpdateCheck $port}catch{Note 'Update check unavailable.'}
 }
 function Get-Main {
  Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object {
@@ -150,7 +243,14 @@ $bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$pas
 $port=$bridge.Port
 $passwordForRelay=$null
 try {
- if($Probe){Assert-Relay;'Proxy TLS OK';return}
+ if($Probe){
+  Assert-Relay
+  'Proxy TLS OK'
+  if($Inspect){
+   try{Get-ExitLocation $port}catch{'LocationUnavailable'}
+  }
+  return
+ }
  if(!@(Get-DesktopProcesses).Count){Start-Protected}
  $stopIdle=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,'Local\CVP2-StopIdle')
  $signals=[Threading.WaitHandle[]]@($stopIdle,$wake)
@@ -195,210 +295,6 @@ try {
  $bridge.Dispose()
  if($stopIdle){$stopIdle.Dispose()}
  $wake.Dispose()
-}
-
-'@
-$files['Bridge.cs']=@'
-using System;
-using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Runtime.InteropServices;
-
-namespace ViaProxy {
-    [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"),
-     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IActivate {
-        [PreserveSig] int ActivateApplication(
-            [MarshalAs(UnmanagedType.LPWStr)] string app,
-            [MarshalAs(UnmanagedType.LPWStr)] string args, uint flags, out uint pid);
-    }
-    public sealed class Bridge : IDisposable {
-        public static uint Launch(string app, string args) {
-            object obj = Activator.CreateInstance(Type.GetTypeFromCLSID(
-                new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")));
-            try {
-                uint pid;
-                Marshal.ThrowExceptionForHR(((IActivate)obj).ActivateApplication(app,args,0,out pid));
-                return pid;
-            } finally { Marshal.ReleaseComObject(obj); }
-        }
-        readonly IPEndPoint endpoint;
-        readonly string protocol;
-        readonly byte[] credentials;
-        readonly TcpListener listener;
-        readonly SemaphoreSlim slots = new SemaphoreSlim(96);
-        public int Tunnels;
-        public volatile int LastStatus;
-        public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
-        public Bridge(string ip,int port,string user,string password,int local,string scheme) {
-            protocol=scheme.ToLowerInvariant();
-            if(protocol!="http" && protocol!="https" && protocol!="socks5")
-                throw new ArgumentException("Unsupported proxy protocol");
-            endpoint = new IPEndPoint(IPAddress.Parse(ip),port);
-            if(!String.IsNullOrEmpty(user)) {
-                credentials=protocol=="socks5" ? SocksCredentials(user,password) :
-                    Encoding.ASCII.GetBytes("Proxy-Authorization: Basic " +
-                        Convert.ToBase64String(Encoding.UTF8.GetBytes(user+":"+password)) + "\r\n");
-            }
-            listener = new TcpListener(IPAddress.Loopback,local);
-            listener.ExclusiveAddressUse = true;
-            listener.Start();
-            listener.BeginAcceptTcpClient(Accept,null);
-        }
-        public void Dispose() { listener.Stop(); }
-        void Accept(IAsyncResult ar) {
-            TcpClient client = null;
-            try {
-                client = listener.EndAcceptTcpClient(ar);
-                listener.BeginAcceptTcpClient(Accept,null);
-                if (!slots.Wait(0)) { client.Close(); return; }
-                Serve(client);
-            } catch { if (client != null) client.Close(); }
-        }
-        // Do not buffer beyond the header boundary: the next bytes can be TLS.
-        static string FirstLine(Stream stream) {
-            var buf = new byte[16384];
-            for (int n=0;n<buf.Length;n++) {
-                int c=stream.ReadByte();
-                if (c<0) break;
-                buf[n]=(byte)c;
-                if (n>=3 && c==10 && buf[n-1]==13 && buf[n-2]==10 && buf[n-3]==13)
-                    return Encoding.ASCII.GetString(buf,0,n+1).Split('\r')[0];
-            }
-            throw new InvalidDataException();
-        }
-        static void Send(Stream stream,string message) {
-            byte[] b=Encoding.ASCII.GetBytes(message);
-            stream.Write(b,0,b.Length);
-        }
-        static byte[] SocksCredentials(string user,string password) {
-            byte[] u=Encoding.UTF8.GetBytes(user), p=Encoding.UTF8.GetBytes(password);
-            if(u.Length>255 || p.Length<1 || p.Length>255) throw new ArgumentException("SOCKS5 credentials must be 1-255 bytes");
-            byte[] packet=new byte[3+u.Length+p.Length];
-            packet[0]=1;
-            packet[1]=(byte)u.Length;
-            u.CopyTo(packet,2);
-            packet[2+u.Length]=(byte)p.Length;
-            p.CopyTo(packet,3+u.Length);
-            return packet;
-        }
-        static byte[] ReadExact(Stream s,int count) {
-            byte[] data=new byte[count];
-            for(int pos=0;pos<count;) {
-                int n=s.Read(data,pos,count-pos);
-                if(n==0) throw new EndOfStreamException();
-                pos+=n;
-            }
-            return data;
-        }
-        void Fail(int status) {
-            LastStatus=status;
-            throw new InvalidDataException();
-        }
-        // RFC 1928 CONNECT only. Never resolve a destination hostname on this computer.
-        void OpenSocks(Stream s,string host,int port) {
-            byte method=(byte)(credentials==null ? 0 : 2);
-            s.Write(new byte[]{5,1,method},0,3);
-            var greeting=ReadExact(s,2);
-            if(greeting[0]!=5) Fail(-10);
-            if(greeting[1]!=method) Fail(-11);
-            if(credentials!=null) {
-                s.Write(credentials,0,credentials.Length);
-                var auth=ReadExact(s,2);
-                if(auth[0]!=1 || auth[1]!=0) Fail(-12);
-            }
-            IPAddress ip;
-            using(var request=new MemoryStream()) {
-                request.Write(new byte[]{5,1,0},0,3);
-                if(IPAddress.TryParse(host,out ip)) {
-                    byte[] address=ip.GetAddressBytes();
-                    request.WriteByte((byte)(address.Length==4 ? 1 : 4));
-                    request.Write(address,0,address.Length);
-                } else {
-                    byte[] domain=Encoding.ASCII.GetBytes(host);
-                    if(domain.Length==0 || domain.Length>255) Fail(-10);
-                    request.WriteByte(3);
-                    request.WriteByte((byte)domain.Length);
-                    request.Write(domain,0,domain.Length);
-                }
-                request.WriteByte((byte)(port>>8));
-                request.WriteByte((byte)(port&255));
-                request.WriteTo(s);
-            }
-            var reply=ReadExact(s,4);
-            if(reply[0]!=5 || reply[2]!=0) Fail(-10);
-            if(reply[1]!=0) Fail(-100-reply[1]);
-            int size=reply[3]==1 ? 4 : reply[3]==4 ? 16 : reply[3]==3 ? ReadExact(s,1)[0] : 0;
-            if(size==0) Fail(-10);
-            ReadExact(s,size+2);
-            LastStatus=200;
-        }
-        Stream OpenTunnel(Stream remote,string authority,int separator,int port) {
-            if(protocol=="socks5") {
-                OpenSocks(remote,authority.Substring(0,separator).Trim('[',']'),port);
-                return remote;
-            }
-            if(protocol=="https") {
-                var secure=new System.Net.Security.SslStream(remote,false);
-                secure.AuthenticateAsClient(endpoint.Address.ToString());
-                remote=secure;
-            }
-            Send(remote,"CONNECT "+authority+" HTTP/1.1\r\nHost: "+authority+"\r\n");
-            if(credentials!=null) remote.Write(credentials,0,credentials.Length);
-            Send(remote,"\r\n");
-            string[] response=FirstLine(remote).Split(' ');
-            int status=int.Parse(response[1]);
-            LastStatus=status;
-            if(status<200 || status>=300) throw new IOException();
-            return remote;
-        }
-        async void Serve(TcpClient client) {
-            bool opened=false;
-            try {
-                client.ReceiveTimeout=10000;
-                NetworkStream local=client.GetStream();
-                string[] request=FirstLine(local).Split(' ');
-                if(request.Length!=3 || request[0]!="CONNECT") {
-                    Send(local,"HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n");
-                    return;
-                }
-                string authority=request[1];
-                if(!System.Text.RegularExpressions.Regex.IsMatch(authority,
-                    @"\A(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}\z")) return;
-                int separator=authority.LastIndexOf(':');
-                int port=int.Parse(authority.Substring(separator+1));
-                if(port<1 || port>65535) return;
-                using(var upstream=new TcpClient(endpoint.AddressFamily)) {
-                    var dial=upstream.ConnectAsync(endpoint.Address,endpoint.Port);
-                    if(await Task.WhenAny(dial,Task.Delay(9000))!=dial) throw new TimeoutException();
-                    await dial;
-                    upstream.ReceiveTimeout=10000;
-                    Stream remote=OpenTunnel(upstream.GetStream(),authority,separator,port);
-                    client.ReceiveTimeout=upstream.ReceiveTimeout=0;
-                    Send(local,"HTTP/1.1 200 Connection Established\r\n\r\n");
-                    opened=true;
-                    Interlocked.Increment(ref Tunnels);
-                    var outbound=local.CopyToAsync(remote);
-                    var inbound=remote.CopyToAsync(local);
-                    await Task.WhenAny(outbound,inbound);
-                    upstream.Close();
-                    client.Close();
-                    await Task.WhenAll(outbound,inbound);
-                }
-            } catch (Exception error) {
-                if (!opened && LastStatus == 0) {
-                    if (error is System.Security.Authentication.AuthenticationException) LastStatus=-1;
-                    else if (error is TimeoutException) LastStatus=-2;
-                    else if (error is SocketException) LastStatus=-3;
-                }
-                if(!opened) try { Send(client.GetStream(),"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"); } catch {}
-            } finally { client.Close(); slots.Release(); }
-        }
-    }
 }
 
 '@
@@ -3487,8 +3383,9 @@ $pkg=Get-AppxPackage Claude | Where-Object PackageFamilyName -eq $family | Selec
 $links=foreach($folder in 'DesktopDirectory','Programs'){
  Join-Path ([Environment]::GetFolderPath($folder)) 'Claude via Proxy.lnk'
 }
-$payload=@('launch.ps1','Bridge.cs','firewall.ps1','config.json','proxy.ico','version.txt')
-$old=@('launch.vbs','relay.ps1')
+$payload=@('launch.ps1','firewall.ps1','config.json','proxy.ico','version.txt')
+$old=@('launch.vbs','relay.ps1','Bridge.cs')
+$offFile=Join-Path $dir updates.off
 $health=@{Result='не проверено';Color='DarkGray'}
 
 Add-Type -AssemblyName System.Security
@@ -3503,7 +3400,7 @@ function Section($caption) {
 }
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.1.0' Cyan
+ Say '✳  Claude via Proxy                         2.2.0' Cyan
  Bar
 }
 function Guard-State {
@@ -3533,13 +3430,28 @@ function Show-Menu {
  if(Guard-State){Say 'Блокировка  правило пакета активно' Green}
  else{Say 'Блокировка  не подтверждена' Yellow}
  Say "HTTPS       $($health.Result)" $health.Color
+ if(Test-Path $offFile){Say 'Обновления  отключены' Yellow}
+ elseif(!(Test-Path $v) -or ($ver -as [version]) -lt [version]'2.2.0'){Say 'Обновления  доступны после установки [1]' DarkGray}
+ else{
+  Say 'Обновления  автоматически · раз в сутки' Cyan
+  $stamp=Join-Path $dir update-check.txt
+  if(Test-Path $stamp){
+   $when=(Get-Item $stamp).LastWriteTime.ToString('dd.MM HH:mm')
+   switch([IO.File]::ReadAllText($stamp)){
+    'current'{Say "GitHub      проверено · $when" DarkGray}
+    'updated'{Say "GitHub      обновлено · $when" Green}
+    'pending'{Say "GitHub      нет результата · $when" DarkGray}
+   }
+  }
+ }
  Bar
  Action-Line 1 'Установить или обновить' Cyan
  Action-Line 2 'Изменить прокси'
- Action-Line 3 'Проверить подключение'
+ Action-Line 3 'Проверить HTTPS, внешний IP и страну'
  Action-Line 4 'Запустить Claude' Cyan
  Action-Line 5 'Восстановить настройки из копии'
  Action-Line 6 'Удалить Claude via Proxy' Yellow
+ Action-Line 7 'Настроить автообновление'
  Bar
  Action-Line 0 'Выход'
 }
@@ -3605,7 +3517,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.1.0'
+  $link.Description='Claude via Proxy 2.2.0'
   $link.Save()
  }
 }
@@ -3619,14 +3531,16 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
  $stage=Join-Path ([IO.Path]::GetTempPath()) ('CVP-'+[guid]::NewGuid().ToString('N'))
  $null=New-Item -ItemType Directory -Path $stage
  try{
-  foreach($name in 'launch.ps1','Bridge.cs','firewall.ps1'){
+  foreach($name in 'launch.ps1','firewall.ps1'){
    [IO.File]::WriteAllText("$stage\$name",$files[$name],[Text.Encoding]::UTF8)
   }
   [IO.File]::WriteAllText("$stage\config.json",($settings|ConvertTo-Json -Depth 6),[Text.Encoding]::UTF8)
   Section 'Проверка соединения'
   if(!$Check){Set-LauncherFirewall}
   Say 'Проверяем брандмауэр и HTTPS через прокси…'
-  $result=& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$stage\launch.ps1" -Probe
+  $probeArgs=@('-Probe')
+  if($Check){$probeArgs+='-Inspect'}
+  $result=& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$stage\launch.ps1" @probeArgs
   if($LASTEXITCODE -or $result -notcontains 'Proxy TLS OK'){
    $health.Result='ошибка проверки'
    $health.Color='Yellow'
@@ -3637,9 +3551,20 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   $health.Result="OK · $elapsed мс · $(Get-Date -Format HH:mm:ss)"
   $health.Color='Green'
   Say "Блокировка активна. HTTPS работает · $elapsed мс" Green
-  if($Check){return}
+  if($Check){
+   Section 'Выход через прокси'
+   $ip=($result -match '^ExitIP=' | Select-Object -First 1) -replace '^ExitIP=',''
+   $cc=($result -match '^Country=' | Select-Object -First 1) -replace '^Country=',''
+   if($ip -and $cc){
+    $region=try{[Globalization.RegionInfo]::new($cc).DisplayName}catch{$cc}
+    Say "Внешний IP  $ip" Cyan
+    Say "Страна      $region ($cc)"
+    Say 'Источник    IPinfo · приблизительно' DarkGray
+   }else{Say 'IPinfo недоступен. Проверка HTTPS пройдена.' Yellow}
+   return
+  }
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.1.0')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.2.0')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Section 'Сохранение настроек'
@@ -3675,7 +3600,7 @@ function Remove-Launcher {
    if($link.Arguments.Contains($dir)){Remove-Item -LiteralPath $path}
   }
  }
- foreach($name in $payload+$old+@('relay.log')){
+ foreach($name in $payload+$old+@('relay.log','launch.previous.ps1','updates.off','update-check.txt')){
   if(Test-Path "$dir\$name"){Remove-Item -LiteralPath "$dir\$name"}
  }
  $health.Result='не проверено'
@@ -3708,7 +3633,18 @@ while($true){
    }
    '5'{$backupConfig=Choose-Backup;if($backupConfig){Setup -RestoreConfig $backupConfig}}
    '6'{Remove-Launcher}
-   default{Say 'Выберите номер от 0 до 6.' Yellow}
+   '7'{
+    if(!(Test-Path "$dir\launch.ps1")){throw 'Сначала установите лаунчер через пункт 1.'}
+    Section 'Автообновление лаунчера'
+    Say 'Стабильные версии GitHub · через прокси'
+    Say 'Новая версия работает со следующего запуска.'
+    if(Test-Path $offFile){
+     if(Confirm-Change 'Включить автообновление?'){Remove-Item -LiteralPath $offFile}
+    }elseif(Confirm-Change 'Отключить автообновление?'){
+     [IO.File]::WriteAllText($offFile,'off')
+    }
+   }
+   default{Say 'Выберите номер от 0 до 7.' Yellow}
   }
  }catch{Say $_.Exception.Message Yellow}
 }

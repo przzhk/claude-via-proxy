@@ -21,3 +21,11 @@
 The relay uses [SOCKS5 CONNECT](https://www.rfc-editor.org/rfc/rfc1928.html) with remote destination lookup. [Username/password authentication](https://www.rfc-editor.org/rfc/rfc1929.html) is unencrypted on the proxy hop. Use a protected path. With credentials configured, the relay refuses anonymous fallback. No UDP forwarding.
 
 Релей передаёт домен назначения SOCKS5-серверу. Логин и пароль SOCKS5 передаются до прокси без шифрования. Используйте защищённый канал. При заданном пароле переход на анонимный доступ запрещён. UDP не поддерживается.
+
+## Updates and IP lookup · Обновления и внешний IP
+
+The permanent command runs code from the main branch. Its loader pins the installer hash. The launcher checks GitHub Releases over the configured relay, compares semantic versions, rejects drafts and prereleases and verifies the exact installer bytes against the release asset digest before extracting the launcher. A digest supplied by GitHub is not an independent publisher signature. The repository and GitHub are trusted. Option 7 disables automatic checks. If a check fails the installed launcher remains in use.
+
+Option 3 and -Check contact IPinfo through the relay. The service sees the exit IP. The result appears in the console and may be captured by terminal transcripts. Normal Claude launches do not request geolocation.
+
+Постоянная команда запускает загрузчик из ветки main. Автообновление доверяет GitHub и владельцам репозитория. Контрольная сумма GitHub подтверждает совпадение файлов, но не заменяет цифровую подпись издателя. Автообновления отключаются в пункте 7. Пункт 3 и параметр -Check обращаются к IPinfo через прокси. Результат может попасть в запись терминала. При обычном запуске Claude геолокация не запрашивается.
