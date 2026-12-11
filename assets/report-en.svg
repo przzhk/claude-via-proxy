@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="44" viewBox="0 0 232 44" role="img" aria-label="Report a bug">
+  <rect x=".5" y=".5" width="231" height="43" rx="12" fill="#a44123" stroke="#cc6947"/>
+  <g transform="translate(46 10)" fill="none" stroke="#fff5ec" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M6 3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-7l-6 3v-3a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3Z"/><path d="M12 7v5m0 3h.01"/>
+  </g>
+  <text x="132" y="27.5" font-family="Arial, sans-serif" font-size="15" font-weight="bold" text-anchor="middle" fill="#fffaf5">Report a bug</text>
+</svg>

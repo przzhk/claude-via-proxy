@@ -4,7 +4,7 @@
 <h1 align="center">Claude via Proxy</h1>
 <p align="center">Запуск Claude Desktop через HTTP, HTTPS или SOCKS5 в Windows.<br>Сетевые правила остаются активными, даже когда лаунчер закрыт.</p>
 <p align="center">
-  <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
+  <a href="README.md"><img src="https://github.githubassets.com/images/icons/emoji/unicode/1f1f7-1f1fa.png?v8" width="20" height="20" align="absmiddle" alt="🇷🇺"> Русский</a> &nbsp;·&nbsp; <a href="README.en.md"><img src="https://github.githubassets.com/images/icons/emoji/unicode/1f1ec-1f1e7.png?v8" width="20" height="20" align="absmiddle" alt="🇬🇧"> English</a>
 </p>
 <p align="center">
   <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.3.0" src="https://img.shields.io/badge/version-2.3.0-e86736?style=flat-square"></a>
@@ -24,19 +24,12 @@ irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/run.ps1 | iex
 
 ![Claude Desktop → Прокси → Claude API](assets/route-ru.png)
 
-## Один файл
+<p align="center">
+  <a href="SECURITY.md"><img src="assets/security-ru.svg" alt="Безопасность"></a>
+  &nbsp;
+  <a href="https://github.com/przzhk/claude-via-proxy/issues/new/choose"><img src="assets/report-ru.svg" alt="Сообщить об ошибке"></a>
+</p>
 
-[Скачать install.ps1](https://github.com/przzhk/claude-via-proxy/releases/latest/download/install.ps1) · Внутри лаунчер, релей, правила и значок. После скачивания GitHub для запуска файла не нужен. Проверка соединения требует доступа к API через прокси.
+---
 
-## Настройки и удаление
-
-- **2** проверяет новые данные до замены. Перед изменениями сохраняется копия в `%LOCALAPPDATA%\ClaudeViaProxy\Backup-*`.
-- **5** восстанавливает параметры прокси в той же учётной записи Windows. Текущая версия лаунчера сохраняется.
-- **6** требует ввести `УДАЛИТЬ`. Удаляются ярлыки, рабочие файлы и правила пакета для всех пользователей. Снова станут возможны прямые подключения. Claude Desktop и копии остаются.
-- Перед изменениями выберите Quit в трее. Пункт **2** сразу останавливает ожидающий наблюдатель версии 2.3.0. При первом переходе с 2.0.3 старому процессу может понадобиться до трёх минут.
-
-Независимый проект. Не связан с Anthropic.
-
-[Безопасность](SECURITY.md) · [Сообщить об ошибке](https://github.com/przzhk/claude-via-proxy/issues/new/choose) · [Скачать значок](assets/claude-via-proxy.ico)
-
-
+<p align="center">ⓘ &nbsp; <strong>Независимый проект.</strong> Не связан с Anthropic.</p>
