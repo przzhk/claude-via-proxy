@@ -7,7 +7,7 @@
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.2" src="https://img.shields.io/badge/version-2.0.2-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.3" src="https://img.shields.io/badge/version-2.0.3-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
@@ -17,10 +17,26 @@
 Quit Claude from the system tray. Open **Windows PowerShell 5.1** and run this command. Approve the firewall setup prompt if Windows asks.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.2/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.3/run.ps1 | iex
 ```
 
-Enter the IP, port and username. Password input is hidden. Leave the username empty for an unauthenticated proxy. Upgrades reuse v1 settings. Open **Claude via Proxy** from the desktop or Start menu. Setup prompts are in Russian.
+**First run** · Enter the HTTP proxy IP and port. Leave the username blank if authentication is not required. Password input is hidden.
+
+**Already installed?** Run the same command to open the menu. Press **1** to upgrade. Opening the menu makes no changes.
+
+## Menu
+
+The console uses Russian. Choose a number and press Enter.
+
+| Key | Action |
+| --- | --- |
+| 1 | Install or upgrade |
+| 2 | Change proxy |
+| 3 | Test HTTPS on a temporary relay port |
+| 4 | Launch Claude |
+| 5 | Restore proxy settings from a backup |
+| 6 | Remove the launcher and its firewall rules |
+| 0 | Exit |
 
 ## Connection path
 
@@ -37,31 +53,18 @@ flowchart LR
 - **Credentials.** Windows DPAPI encrypts the saved password for the current user. Do not copy settings between machines.
 - **DNS.** The relay passes hostnames to the proxy. System DNS is not fully isolated. Basic authentication to an HTTP proxy requires a protected network path.
 
-## Verification and settings
+## Single-file setup
 
-The `-Check` and `-Configure` commands require [install.ps1](install.ps1) in the current folder.
+[Download install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.0.3/install.ps1). The launcher, relay, firewall code and icon are embedded. The downloaded script needs no GitHub access. Its connection test contacts the API through the proxy.
 
-| Task | Windows PowerShell |
-| --- | --- |
-| Check v2 rules and HTTPS without reinstalling | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Check` |
-| Change proxy | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Configure` |
-| Inspect active rules | `Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CVP2-Guard-*'` |
+## Settings and removal
 
-On a SHA-256 mismatch, wait for a reviewed update. Keep verification enabled. If the proxy is unreachable, check its IP and port. If the previous relay is still active, quit Claude and wait three minutes.
+- **2** tests the new proxy before replacing settings. Backups are stored in `%LOCALAPPDATA%\ClaudeViaProxy\Backup-*`.
+- **5** restores proxy settings for the same Windows account and retains the current launcher version.
+- **6** requires typing `УДАЛИТЬ`. It removes launcher files, shortcuts and the package firewall rules for all users, allowing direct traffic again. Claude Desktop and backups remain.
+- Before changes, quit Claude from the tray and allow up to three minutes for the watcher to exit.
 
-## Removal and rollback
-
-Quit Claude and wait three minutes. Keep any needed `Backup-*` folders under `%LOCALAPPDATA%\ClaudeViaProxy`. To return to standard launch, delete the Claude via Proxy shortcuts and installation folder. Then remove the project rules in elevated PowerShell. This restores direct network access.
-
-```powershell
-Get-NetFirewallRule -Name 'CVP2-Guard-*' |
-  Where-Object DisplayName -like 'Claude via Proxy - *' |
-  Remove-NetFirewallRule
-```
-
----
-
-Independent project, unaffiliated with Anthropic. Setup fetches the [NickVels installer](https://nickvels.ru/proxy/win-desktop.ps1), verifies SHA-256 and combines selected source sections with v2 changes locally. Installation requires access to NickVels and GitHub.
+Independent project. Unaffiliated with Anthropic.
 
 [Security](SECURITY.md) · [Report a bug](https://github.com/przzhk/claude-via-proxy/issues/new/choose) · [Download icon](assets/claude-via-proxy.ico)
 

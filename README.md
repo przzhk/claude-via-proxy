@@ -7,7 +7,7 @@
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.2" src="https://img.shields.io/badge/version-2.0.2-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.3" src="https://img.shields.io/badge/version-2.0.3-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
@@ -17,10 +17,33 @@
 Закройте Claude через меню в трее. Откройте **Windows PowerShell 5.1** и выполните команду. Если Windows запросит разрешение на настройку брандмауэра, подтвердите его.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.2/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.3/run.ps1 | iex
 ```
 
-При первой установке укажите IP, порт и логин. Пароль вводится скрыто. Если авторизация не нужна, оставьте логин пустым. При обновлении с v1 установщик читает существующие параметры. Откройте **Claude via Proxy** на рабочем столе или в меню «Пуск».
+**Первый запуск** · Укажите IP и порт HTTP-прокси. Для подключения без авторизации оставьте логин пустым. Пароль вводится скрыто.
+
+**Уже установлено?** Та же команда откроет меню. Выберите **1**, чтобы обновить лаунчер. При открытии меню файлы не меняются.
+
+## Меню
+
+```text
+  ✳  Claude via Proxy                         2.0.3
+  ────────────────────────────────────────────────
+  Лаунчер     установлен · 2.0.3
+  Блокировка  правило пакета активно
+  HTTPS       не проверено
+  ────────────────────────────────────────────────
+  [1]  Установить или обновить
+  [2]  Изменить прокси
+  [3]  Проверить подключение
+  [4]  Запустить Claude
+  [5]  Восстановить настройки из копии
+  [6]  Удалить Claude via Proxy
+  ────────────────────────────────────────────────
+  [0]  Выход
+```
+
+Пункт **3** проверяет HTTPS через отдельный локальный порт. Появится время последней успешной проверки. Пункт **4** запускает приложение через ярлык.
 
 ## Маршрут соединения
 
@@ -37,31 +60,18 @@ flowchart LR
 - **Пароль.** Windows DPAPI шифрует пароль для текущего пользователя. Не переносите конфигурацию между компьютерами.
 - **DNS.** Релей передаёт домен прокси. Полная изоляция системного DNS не гарантируется. Авторизация Basic до HTTP-прокси требует защищённого канала.
 
-## Проверка и настройка
+## Один файл
 
-Для команд с параметрами `-Check` и `-Configure` нужен [install.ps1](install.ps1) в текущей папке.
+[Скачать install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.0.3/install.ps1) · Внутри лаунчер, релей, правила и значок. После скачивания GitHub для запуска файла не нужен. Проверка соединения требует доступа к API через прокси.
 
-| Задача | Windows PowerShell |
-| --- | --- |
-| Проверить правила v2 и HTTPS без переустановки | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Check` |
-| Сменить прокси | `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Configure` |
-| Посмотреть активные правила | `Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CVP2-Guard-*'` |
+## Настройки и удаление
 
-При ошибке SHA-256 дождитесь проверенного обновления. Не отключайте проверку. При недоступном прокси проверьте IP и порт. Если старый релей ещё работает, закройте Claude и подождите три минуты.
+- **2** проверяет новые данные до замены. Перед изменениями сохраняется копия в `%LOCALAPPDATA%\ClaudeViaProxy\Backup-*`.
+- **5** восстанавливает параметры прокси в той же учётной записи Windows. Текущая версия лаунчера сохраняется.
+- **6** требует ввести `УДАЛИТЬ`. Удаляются ярлыки, рабочие файлы и правила пакета для всех пользователей. Снова станут возможны прямые подключения. Claude Desktop и копии остаются.
+- Перед изменениями выберите Quit в трее. Если наблюдатель ещё активен, подождите до трёх минут.
 
-## Удаление и откат
-
-Полностью закройте Claude и подождите три минуты. В папке `%LOCALAPPDATA%\ClaudeViaProxy` находятся рабочие файлы и копии `Backup-*`. Сохраните нужные копии. Для возврата к обычному запуску удалите ярлыки Claude via Proxy и папку установки. Затем в PowerShell администратора удалите правила проекта. Это снова разрешит прямые подключения.
-
-```powershell
-Get-NetFirewallRule -Name 'CVP2-Guard-*' |
-  Where-Object DisplayName -like 'Claude via Proxy - *' |
-  Remove-NetFirewallRule
-```
-
----
-
-Независимый проект. Не связан с Anthropic. Установщик получает [исходный скрипт NickVels](https://nickvels.ru/proxy/win-desktop.ps1), сверяет SHA-256 и собирает локальную версию из выбранных частей и изменений v2. Для установки нужен доступ к NickVels и GitHub.
+Независимый проект. Не связан с Anthropic.
 
 [Безопасность](SECURITY.md) · [Сообщить об ошибке](https://github.com/przzhk/claude-via-proxy/issues/new/choose) · [Скачать значок](assets/claude-via-proxy.ico)
 

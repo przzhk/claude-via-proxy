@@ -1,0 +1,30 @@
+"""Build a single Windows PowerShell 5.1 script. Run with Python 3.9+."""
+import base64
+import hashlib
+import pathlib
+
+root = pathlib.Path(__file__).resolve().parent
+def source(name):
+    return (root / "src" / name).read_text(encoding="utf-8-sig")
+
+def build():
+    pieces = ["""# Claude via Proxy 2.0.3 | Windows PowerShell 5.1
+[CmdletBinding()]
+param([switch]$Check,[switch]$Configure)
+$ErrorActionPreference='Stop'
+if($PSVersionTable.PSEdition -ne 'Desktop'){throw 'Откройте Windows PowerShell 5.1 (powershell.exe).'}
+$files=@{}"""]
+    for name in ["launch.ps1", "Bridge.cs", "firewall.ps1"]:
+        text = source(name)
+        assert "\n'@" not in text
+        pieces.append("$files['" + name + "']=@'\n" + text + "\n'@")
+    icon = (root / "assets/claude-via-proxy.ico").read_bytes()
+    pieces.extend([source("setup.ps1"), "$icon64=@'\n"+base64.encodebytes(icon).decode()+"'@",source("menu.ps1")])
+    data = ("\n".join(pieces)+"\n").encode("utf-8-sig")
+    (root / "install.ps1").write_bytes(data)
+    loader = source("loader.txt").replace("SHA256_HERE", hashlib.sha256(data).hexdigest().upper())
+    (root / "run.ps1").write_bytes(loader.encode("ascii"))
+
+if __name__ == "__main__":
+    build()
+
