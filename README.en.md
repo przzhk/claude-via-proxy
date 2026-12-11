@@ -12,11 +12,6 @@
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
 
-A Claude update can restart the app without proxy flags. The launcher watches for that restart. Windows Firewall independently blocks external connections from the package. Ethernet, VPN and system DNS settings stay unchanged.
-
-> [!IMPORTANT]
-> Requires Claude Desktop **MSIX**, Windows PowerShell **5.1**, administrator access under your own account and an HTTP proxy with a numeric IP and CONNECT support. Package rules affect every user on the PC. Read the [security notes](SECURITY.md) first.
-
 ## Installation
 
 Quit Claude from the system tray. Open **Windows PowerShell as administrator** and run this command.
