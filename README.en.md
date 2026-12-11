@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.png" width="142" alt="Claude via Proxy">
+  <img src="assets/claude-3d-v2.png" width="142" alt="Claude via Proxy">
 </p>
 <h1 align="center">Claude via Proxy</h1>
 <p align="center">Launch Claude Desktop through an HTTP proxy on Windows.<br>Firewall rules stay active when the launcher exits.</p>
