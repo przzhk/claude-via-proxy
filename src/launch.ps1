@@ -46,14 +46,39 @@ function Assert-Guard {
  (Compare-Object @('0.0.0.0-127.0.0.0','127.0.0.2-255.255.255.255','::/1','8000::/1') $ranges) -or
  (Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object Enabled -ne True)){throw 'Проверьте защиту Windows Firewall. Запуск отменён.'}
 }
-function Test-Relay {
+function Invoke-RelayProbe {
+ $before=$bridge.Tunnels
+ $bridge.LastStatus=0
  $code=& "$env:SystemRoot\System32\curl.exe" -q -s -o NUL -w '%{http_code}' --noproxy 'no-bypass.invalid' --proxy "http://127.0.0.1:$port" --max-time 12 -I https://api.anthropic.com/ 2>$null
- return ($LASTEXITCODE -eq 0 -and "$code" -match '^[234]\d\d$' -and $bridge.Tunnels -gt 0)
+ return [pscustomobject]@{ExitCode=$LASTEXITCODE;Http="$code";Status=$bridge.LastStatus;Fresh=($bridge.Tunnels -gt $before)}
+}
+function Assert-Relay {
+ foreach($pause in 0,2,5){
+  if($pause){Start-Sleep -Seconds $pause}
+  $probeResult=Invoke-RelayProbe
+  $status=$probeResult.Status
+  # HEAD / at api.anthropic.com normally returns 404 without API credentials.
+  if($probeResult.Fresh -and $probeResult.ExitCode -eq 0 -and $probeResult.Http -match '^(2\d\d|404|405)$'){return}
+  if($status -eq 407){$why='Прокси отклонил логин или пароль (407). Проверьте их в пункте 2.';break}
+  if($status -eq -1 -or $probeResult.ExitCode -in 35,51,58,60,77){
+   $why='Не удалось установить защищённое соединение TLS. Проверьте сертификат и тип прокси.';break
+  }
+  if($status -eq -2 -or $probeResult.ExitCode -eq 28){$why='Истекло время ожидания ответа. Проверьте доступность прокси.'}
+  elseif($status -ge 300){$why="Прокси отказал в подключении (HTTP $status). Проверьте доступ к api.anthropic.com."}
+  elseif($probeResult.ExitCode -eq 0 -and $probeResult.Fresh){
+   $why="Проверка api.anthropic.com вернула HTTP $($probeResult.Http). Повторите позже."
+   if($probeResult.Http -in '403','429'){break}
+  }else{$why='Нет соединения через прокси. Проверьте IP, порт и доступность сервера.'}
+ }
+ Note "Проверка прокси не пройдена. $why"
+ if($Probe){throw "CVP: $why"}
+ throw ("Claude не запущен." + [Environment]::NewLine + [Environment]::NewLine + $why)
 }
 function Start-Protected {
  Assert-Guard
  $pkg=Get-ClaudeMsix
  if(!$pkg -or $pkg.Aumid -notlike 'Claude_pzs8sxrjxfjjc!*'){throw 'Неизвестная версия Claude Desktop'}
+ Assert-Relay
  $id=[ViaProxy.Bridge]::Launch($pkg.Aumid,($flags -join ' '))
  Note "Запуск с прокси PID $id"
  Start-Sleep 3; if(!@(Get-DesktopProcesses).Count){throw "Claude завершился сразу после запуска. Проверьте совместимость параметров."}
@@ -87,14 +112,7 @@ $bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$pas
 $port=$bridge.Port
 $passwordForRelay=$null
 try {
- $ready=$false
- foreach($pause in 0,2,5){
- Start-Sleep -Seconds $pause
- if(Test-Relay){$ready=$true;break}
- if($bridge.LastStatus -eq 407){throw 'Прокси отклонил логин или пароль (407).'}
- }
- if(!$ready){throw 'Прокси не прошёл проверку TLS. Запуск отменён.'}
- if($Probe){'Proxy TLS OK';return}
+ if($Probe){Assert-Relay;'Proxy TLS OK';return}
  if(!@(Get-DesktopProcesses).Count){Start-Protected}
  $stopIdle=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,'Local\CVP2-StopIdle')
  $signals=[Threading.WaitHandle[]]@($stopIdle,$wake)
@@ -133,7 +151,6 @@ try {
  if(!$p.WaitForExit(120000)){return}
  }
  Start-Sleep 2
- while(!(Test-Relay)){Start-Sleep 15}
  Start-Protected
  }
 } finally {

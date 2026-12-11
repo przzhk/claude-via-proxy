@@ -30,7 +30,7 @@ namespace ViaProxy {
         readonly TcpListener listener;
         readonly SemaphoreSlim slots = new SemaphoreSlim(96);
         public int Tunnels;
-        public int LastStatus;
+        public volatile int LastStatus;
         public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
         readonly bool tls;
         public Bridge(string ip,int port,string user,string password,int local,bool useTls) {
@@ -109,7 +109,12 @@ namespace ViaProxy {
                     client.Close();
                     await Task.WhenAll(outbound,inbound);
                 }
-            } catch {
+            } catch (Exception error) {
+                if (!opened && LastStatus == 0) {
+                    if (error is System.Security.Authentication.AuthenticationException) LastStatus=-1;
+                    else if (error is TimeoutException) LastStatus=-2;
+                    else if (error is SocketException) LastStatus=-3;
+                }
                 if(!opened) try { Send(client.GetStream(),"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"); } catch {}
             } finally { client.Close(); slots.Release(); }
         }

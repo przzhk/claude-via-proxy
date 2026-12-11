@@ -21,7 +21,7 @@ function Section($caption) {
 }
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.7' Cyan
+ Say '✳  Claude via Proxy                         2.0.8' Cyan
  Bar
 }
 function Guard-State {
@@ -117,7 +117,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.7'
+  $link.Description='Claude via Proxy 2.0.8'
   $link.Save()
  }
 }
@@ -142,7 +142,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   if($LASTEXITCODE -or $result -notcontains 'Proxy TLS OK'){
    $health.Result='ошибка проверки'
    $health.Color='Yellow'
-   if("$result" -match '407'){throw 'Прокси отклонил логин или пароль (407).'}
+   if("$result" -match '^CVP: (.+)$'){throw $Matches[1]}
    throw 'Проверка не пройдена. Проверьте правила, IP, порт и авторизацию. Настройки не заменены.'
   }
   $health.Result='проверено · '+(Get-Date -Format HH:mm:ss)
@@ -150,7 +150,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   Say 'Блокировка активна. HTTPS работает.' Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.7')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.0.8')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Section 'Сохранение настроек'
