@@ -22,57 +22,6 @@ irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/run.ps1 | iex
 
 **First run or option 2** · Paste one proxy line, press Enter, review the address and username, then press Enter to confirm. The entire line is visible while typing, including the password. The review masks the password. Leave blank to return.
 
-**SOCKS5** · Paste `socks5://login:password@203.0.113.10:1080` or `socks5://203.0.113.10:1080`. Both `socks5://` and `socks5h://` send destination names to the proxy. No prefix means HTTP. TCP CONNECT only.
-
-<details>
-<summary>More input formats</summary>
-
-```text
-203.0.113.10:8000:login:password
-login:password@203.0.113.10:8000
-http://login:password@203.0.113.10:8000
-203.0.113.10:8000@login:password
-login:password:203.0.113.10:8000
-```
-
-Without authentication use `203.0.113.10:8000`. Use a numeric IP. The `https://` prefix requires a TLS proxy with a valid certificate for that IP. Use a protected connection to your SOCKS5 proxy when authenticating.
-</details>
-
-**Already installed?** Run the same command to open the menu. Press **1** to upgrade. Opening the menu makes no changes.
-
-## Menu
-
-Press **8** and Enter to switch from Russian to English. The preference is saved for your Windows account.
-
-| Key | Action |
-| --- | --- |
-| 1 | Install or upgrade |
-| 2 | Change proxy |
-| 3 | Check HTTPS, elapsed time, exit IP and country |
-| 4 | Launch Claude |
-| 5 | Restore proxy settings from a backup |
-| 6 | Remove the launcher and its firewall rules |
-| 7 | Turn automatic launcher updates on or off |
-| 8 | Switch between English and Russian |
-| 9 | Approve a new proxy country |
-| 0 | Exit |
-
-## Diagnostics and updates
-
-**3 · Connection quality.** The last successful HTTPS request through the proxy is rated fast (up to 1 s), normal (up to 2.5 s) or slow (over 2.5 s). This measures request latency, not bandwidth. Cloudflare reports an approximate country and exit IP. The launcher does not log that IP.
-
-**8 · Language.** Switch between Russian and English. The preference persists per Windows user. Restart the launcher to apply it to running dialogs.
-
-**9 · Country lock.** Setup pins the two-letter country code. The launcher checks [Cloudflare Trace](https://www.cloudflare.com/cdn-cgi/trace) through the proxy before launch and roughly every 30 seconds while monitoring. On mismatch, failed lookup or 50 seconds without verification, the relay closes existing tunnels and refuses new connections. Claude's window stays open. Firewall rules remain active.
-
-Quit Claude and restore the old proxy. For an intentional change, choose **9**, type the displayed code and reopen the shortcut. Use **9** if a background upgrade from 2.2 has no saved country.
-
-This is a periodic check. Changes between checks can go undetected. Rotating proxies may route different connections through different countries. Prefer a fixed region.
-
-**7 · Automatic updates.** Enabled by default. After Claude starts, the launcher checks the latest stable GitHub release in the background at most once per day. It verifies the installer SHA-256, replaces the launcher and embedded relay for the next launch, and keeps `launch.previous.ps1`. Elevated launches skip automatic updates.
-
-These checks use your proxy. The permanent menu command uses PowerShell's regular GitHub connection. Option **1** refreshes all installation files and shortcuts.
-
 ## Connection path
 
 Every launcher start, including a repeat launch or update recovery, requires a fresh HTTPS tunnel. On failure a dialog explains why. Reopen the shortcut after fixing the issue. This check does not verify account access.
