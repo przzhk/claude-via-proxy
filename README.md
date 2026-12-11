@@ -19,24 +19,11 @@
 
 ## Установка
 
-Закройте Claude через меню в трее. Откройте **Windows PowerShell от имени администратора**. Скачайте и просмотрите [скрипт](install.ps1), затем выполните последнюю строку.
-
-```powershell
-$url = 'https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/install.ps1'
-Invoke-WebRequest -UseBasicParsing $url -OutFile .\install.ps1
-notepad .\install.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
-```
-
-<details>
-<summary>Установка одной командой для тех, кто уже проверил код</summary>
-
-Команда сразу выполняет загруженный код с текущими правами.
+Закройте Claude через меню в трее. Откройте **Windows PowerShell от имени администратора** и выполните команду.
 
 ```powershell
 irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/run.ps1 | iex
 ```
-</details>
 
 При первой установке укажите IP, порт и логин. Пароль вводится скрыто. Если авторизация не нужна, оставьте логин пустым. При обновлении с v1 установщик читает существующие параметры. Откройте **Claude via Proxy** на рабочем столе или в меню «Пуск».
 
@@ -57,7 +44,7 @@ flowchart LR
 
 ## Проверка и настройка
 
-Для скачанного файла используйте команды ниже.
+Для команд с параметрами `-Check` и `-Configure` нужен [install.ps1](install.ps1) в текущей папке.
 
 | Задача | Windows PowerShell |
 | --- | --- |

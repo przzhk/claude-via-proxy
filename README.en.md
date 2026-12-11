@@ -19,24 +19,11 @@ A Claude update can restart the app without proxy flags. The launcher watches fo
 
 ## Installation
 
-Quit Claude from the system tray. Open **Windows PowerShell as administrator**. Download and review the [script](install.ps1) before running the last line.
-
-```powershell
-$url = 'https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/install.ps1'
-Invoke-WebRequest -UseBasicParsing $url -OutFile .\install.ps1
-notepad .\install.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
-```
-
-<details>
-<summary>One-line install if you have already reviewed the code</summary>
-
-This immediately runs the downloaded code with your current privileges.
+Quit Claude from the system tray. Open **Windows PowerShell as administrator** and run this command.
 
 ```powershell
 irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/run.ps1 | iex
 ```
-</details>
 
 Enter the IP, port and username. Password input is hidden. Leave the username empty for an unauthenticated proxy. Upgrades reuse v1 settings. Open **Claude via Proxy** from the desktop or Start menu. Setup prompts are in Russian.
 
@@ -57,7 +44,7 @@ flowchart LR
 
 ## Verification and settings
 
-Run these commands from the folder containing the downloaded installer.
+The `-Check` and `-Configure` commands require [install.ps1](install.ps1) in the current folder.
 
 | Task | Windows PowerShell |
 | --- | --- |
