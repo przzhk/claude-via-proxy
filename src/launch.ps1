@@ -1,8 +1,10 @@
 param([switch]$Probe,[switch]$CheckOnly,[switch]$Inspect,[int]$UpdatePort)
-$LauncherVersion='2.2.0'
+$LauncherVersion='2.3.0'
 $ErrorActionPreference='Stop'
 $AppDir=$PSScriptRoot
 # PROTOCOL_HELPER
+# LOCALIZATION
+# COUNTRY_GUARD
 $env:PSModulePath="$PSHOME\Modules;$env:ProgramFiles\WindowsPowerShell\Modules"
 function Note([string]$message){
  try{
@@ -27,10 +29,10 @@ trap{
 }
 function Get-ClaudeMsix {
  $package=Get-AppxPackage Claude | Where-Object PackageFamilyName -eq 'Claude_pzs8sxrjxfjjc' | Select-Object -First 1
- if(!$package){throw 'Установите Claude Desktop MSIX.'}
+ if(!$package){throw (Msg 'Установите Claude Desktop MSIX.' 'Install Claude Desktop MSIX.')}
  $manifest=Get-AppxPackageManifest $package.PackageFullName
  $app=@($manifest.Package.Applications.Application | Where-Object Executable -like '*Claude.exe')[0]
- if(!$app){throw 'Не найдено приложение Claude в пакете.'}
+ if(!$app){throw (Msg 'Не найдено приложение Claude в пакете.' 'Claude executable not found in the package.')}
  [pscustomobject]@{Aumid=$package.PackageFamilyName+'!'+$app.Id;Root=$package.InstallLocation}
 }
 function Get-DesktopProcesses {
@@ -52,7 +54,7 @@ function Assert-Guard {
  $ranges=($r|Get-NetFirewallAddressFilter).RemoteAddress
  if($raw -notlike '*|PFN=Claude_pzs8sxrjxfjjc|*' -or $r.Enabled -ne 'True' -or $r.Action -ne 'Block' -or $r.Direction -ne 'Outbound' -or $r.Profile -ne 'Any' -or $r.EnforcementStatus -notcontains 'Enforced' -or
  (Compare-Object @('0.0.0.0-127.0.0.0','127.0.0.2-255.255.255.255','::/1','8000::/1') $ranges) -or
- (Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object Enabled -ne True)){throw 'Проверьте защиту Windows Firewall. Запуск отменён.'}
+ (Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object Enabled -ne True)){throw (Msg 'Проверьте защиту Windows Firewall. Запуск отменён.' 'Check Windows Firewall. Launch cancelled.')}
 }
 function Invoke-RelayProbe {
  $before=$bridge.Tunnels
@@ -72,33 +74,35 @@ function Assert-Relay {
    if($Probe){Write-Output "DurationMs=$($clock.ElapsedMilliseconds)"}
    return
   }
-  if($status -eq -10){$why='Некорректный ответ SOCKS5. Проверьте протокол и порт.';break}
-  if($status -eq -11){$why='SOCKS5 не принял способ авторизации. Проверьте, нужен ли логин.';break}
-  if($status -eq -12){$why='SOCKS5 отклонил логин или пароль. Проверьте их в пункте 2.';break}
-  if($status -le -101){$why="SOCKS5 отказал в подключении к api.anthropic.com (код $(-100-$status)).";break}
-  if($status -eq 407){$why='Прокси отклонил логин или пароль (407). Проверьте их в пункте 2.';break}
+  if($status -eq -10){$why=(Msg 'Некорректный ответ SOCKS5. Проверьте протокол и порт.' 'Invalid SOCKS5 response. Check protocol and port.');break}
+  if($status -eq -11){$why=(Msg 'SOCKS5 не принял способ авторизации. Проверьте, нужен ли логин.' 'SOCKS5 rejected the authentication method. Check login requirements.');break}
+  if($status -eq -12){$why=(Msg 'SOCKS5 отклонил логин или пароль. Проверьте их в пункте 2.' 'SOCKS5 rejected the username or password. Check option 2.');break}
+  if($status -le -101){$why=(Msg "SOCKS5 отказал в подключении к api.anthropic.com (код $(-100-$status))." "SOCKS5 rejected api.anthropic.com (code $(-100-$status)).");break}
+  if($status -eq 407){$why=(Msg 'Прокси отклонил логин или пароль (407). Проверьте их в пункте 2.' 'Proxy authentication failed (407). Check option 2.');break}
   if($status -eq -1 -or $probeResult.ExitCode -in 35,51,58,60,77){
-   $why='Не удалось установить защищённое соединение TLS. Проверьте сертификат и тип прокси.';break
+   $why=(Msg 'Не удалось установить защищённое соединение TLS. Проверьте сертификат и тип прокси.' 'TLS connection failed. Check certificate and proxy type.');break
   }
-  if($status -eq -2 -or $probeResult.ExitCode -eq 28){$why='Истекло время ожидания ответа. Проверьте доступность прокси.'}
-  elseif($status -ge 300){$why="Прокси отказал в подключении (HTTP $status). Проверьте доступ к api.anthropic.com."}
+  if($status -eq -2 -or $probeResult.ExitCode -eq 28){$why=(Msg 'Истекло время ожидания ответа. Проверьте доступность прокси.' 'Request timed out. Check the proxy.')}
+  elseif($status -ge 300){$why=(Msg "Прокси отказал в подключении (HTTP $status). Проверьте доступ к api.anthropic.com." "Proxy refused the connection (HTTP $status). Check access to api.anthropic.com.")}
   elseif($probeResult.ExitCode -eq 0 -and $probeResult.Fresh){
-   $why="Проверка api.anthropic.com вернула HTTP $($probeResult.Http). Повторите позже."
+   $why=(Msg "Проверка api.anthropic.com вернула HTTP $($probeResult.Http). Повторите позже." "api.anthropic.com returned HTTP $($probeResult.Http). Try again later.")
    if($probeResult.Http -in '403','429'){break}
-  }else{$why='Нет соединения через прокси. Проверьте IP, порт и доступность сервера.'}
+  }else{$why=(Msg 'Нет соединения через прокси. Проверьте IP, порт и доступность сервера.' 'Proxy unreachable. Check IP, port and service availability.')}
  }
  Note "Проверка прокси не пройдена. $why"
  if($Probe){throw "CVP: $why"}
- throw ("Claude не запущен." + [Environment]::NewLine + [Environment]::NewLine + $why)
+ throw ((Msg "Claude не запущен." "Claude did not start.") + [Environment]::NewLine + [Environment]::NewLine + $why)
 }
 function Start-Protected {
  Assert-Guard
+ Assert-Country
  $pkg=Get-ClaudeMsix
- if(!$pkg -or $pkg.Aumid -notlike 'Claude_pzs8sxrjxfjjc!*'){throw 'Неизвестная версия Claude Desktop'}
+ if(!$pkg -or $pkg.Aumid -notlike 'Claude_pzs8sxrjxfjjc!*'){throw (Msg 'Неизвестная версия Claude Desktop' 'Unknown Claude Desktop version')}
  Assert-Relay
+ if($bridge.Closed -or [datetime]::UtcNow -ge $script:nextLocation){Assert-Country}
  $id=[ViaProxy.Bridge]::Launch($pkg.Aumid,($flags -join ' '))
  Note "Запуск с прокси PID $id"
- Start-Sleep 3; if(!@(Get-DesktopProcesses).Count){throw "Claude завершился сразу после запуска. Проверьте совместимость параметров."}
+ Start-Sleep 3; if(!@(Get-DesktopProcesses).Count){throw (Msg "Claude завершился сразу после запуска. Проверьте совместимость параметров." "Claude exited immediately. Verify launch options.")}
  try{Start-UpdateCheck $port}catch{Note 'Update check unavailable.'}
 }
 function Get-Main {
@@ -114,38 +118,45 @@ if(!$port){$port=8899}
 $flags=@("--proxy-server=http://127.0.0.1:$port",'--proxy-bypass-list=<-loopback>','--disable-quic')
 $env:HTTP_PROXY=$env:HTTPS_PROXY="http://127.0.0.1:$port"
 $env:NO_PROXY=''
-if(!($cfg.ProxyHost -as [ipaddress])){throw "Нужен IP-адрес прокси. Локальное разрешение имени прокси запрещено."}
+if(!($cfg.ProxyHost -as [ipaddress])){throw (Msg "Нужен IP-адрес прокси. Локальное разрешение имени прокси запрещено." "Numeric proxy IP required. Local proxy name lookup is disabled.")}
 $passwordForRelay=""
 if($cfg.ProxyUser){$secret=ConvertTo-SecureString $cfg.ProxyPass
 $cred=New-Object System.Management.Automation.PSCredential($cfg.ProxyUser,$secret); $passwordForRelay=$cred.GetNetworkCredential().Password}
-Assert-Guard
-if($CheckOnly){'Guard OK';return}
+if($CheckOnly){Assert-Guard;'Guard OK';return}
 $new=$false
 if($Probe){
  $port=0
 }
 $wake=New-Object Threading.EventWaitHandle($false,[Threading.EventResetMode]::AutoReset,$(if($Probe){"Local\CVP2-Probe-$PID"}else{"Local\CVP2-Wake"}),[ref]$new)
 if(!$new){$null=$wake.Set();exit 0}
-$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port,(Get-ProxyProtocol $cfg))
+$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port,(Get-ProxyProtocol $cfg),(!$Probe))
 $port=$bridge.Port
 $passwordForRelay=$null
 try {
  if($Probe){
+  Assert-Guard
+  if($Inspect){Inspect-Location}
   Assert-Relay
   'Proxy TLS OK'
-  if($Inspect){
-   try{Get-ExitLocation $port}catch{'LocationUnavailable'}
-  }
   return
  }
- if(!@(Get-DesktopProcesses).Count){Start-Protected}
+ if(!@(Get-DesktopProcesses).Count){Start-Protected}else{Assert-Guard;Assert-Country}
  $stopIdle=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,'Local\CVP2-StopIdle')
- $signals=[Threading.WaitHandle[]]@($stopIdle,$wake)
- $idle=0;$repairs=@();$ticks=0;$seen=0
+ $lockSignal=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::AutoReset,'Local\CVP23-Lock')
+ $signals=[Threading.WaitHandle[]]@($stopIdle,$wake,$lockSignal)
+ $idle=0;$repairs=@();$ticks=0;$seen=0;$tracked=$null
  while($true){
  $signal=[Threading.WaitHandle]::WaitAny($signals,2000)
+ if($signal -eq 2){
+  $bridge.Dispose()
+  throw (Msg 'Страна не подтверждена. Сеть Claude заблокирована.' 'Country not verified. Claude network locked.')
+ }
  $manual=$signal -eq 1
+ if($bridge.Closed -or [datetime]::UtcNow -ge $script:nextLocation){Assert-Country}
  $ticks++
+ # Keep the verified process handle until exit. Audit all processes once per minute.
+ if($tracked -and !$tracked.HasExited -and $ticks%30 -ne 0){continue}
+ if($tracked){$tracked.Dispose();$tracked=$null}
  $apps=@(Get-DesktopProcesses)
  if(!$apps.Count){
  if($signal -eq 0){break}
@@ -161,18 +172,19 @@ try {
  $m=$main[0]
  if(Test-Flags $m.CommandLine){
  if($seen -ne $m.ProcessId){Note "Параметры прокси подтверждены PID $($m.ProcessId)";$seen=$m.ProcessId}
+ $tracked=$apps | Where-Object Id -eq $seen | Select-Object -First 1
  continue
  }
  $repairs=@($repairs|Where-Object {$_ -gt (Get-Date).AddMinutes(-5)})
- if($repairs.Count -ge 2){throw 'Повторные запуски без прокси. Автозапуск приостановлен.'}
+ if($repairs.Count -ge 2){throw (Msg 'Повторные запуски без прокси. Автозапуск приостановлен.' 'Repeated launches without proxy. Automatic restart paused.')}
  $repairs+=Get-Date
  Note 'Обнаружен перезапуск без параметров прокси'
  $p=Get-Process -Id $m.ProcessId -ErrorAction SilentlyContinue
  if(!$p -or $p.Path -ne $m.ExecutablePath){continue}
- if($p.StartTime -lt (Get-Date).AddSeconds(-30) -and !(Ask 'Для работы через прокси нужно перезапустить Claude. Закрыть окно?')){return}
+ if($p.StartTime -lt (Get-Date).AddSeconds(-30) -and !(Ask (Msg 'Для работы через прокси нужно перезапустить Claude. Закрыть окно?' 'Claude needs to restart with proxy settings. Close its window?'))){return}
  $null=$p.CloseMainWindow()
  if(!$p.WaitForExit(5000)){
- Alert 'Выберите Quit в меню Claude у часов. После выхода Claude откроется через прокси.' 'Information'
+ Alert (Msg 'Выберите Quit в меню Claude у часов. После выхода Claude откроется через прокси.' 'Select Quit in the Claude tray menu. Claude will reopen through the proxy.') 'Information'
  if(!$p.WaitForExit(120000)){return}
  }
  Start-Sleep 2
@@ -180,6 +192,8 @@ try {
  }
 } finally {
  $bridge.Dispose()
+ if($tracked){$tracked.Dispose()}
  if($stopIdle){$stopIdle.Dispose()}
+ if($lockSignal){$lockSignal.Dispose()}
  $wake.Dispose()
 }

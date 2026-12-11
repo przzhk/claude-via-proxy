@@ -8,15 +8,18 @@ def source(name):
     return (root / "src" / name).read_text(encoding="utf-8-sig")
 
 def build():
-    pieces = ["""# Claude via Proxy 2.2.0 | Windows PowerShell 5.1
+    pieces = ["""# Claude via Proxy 2.3.0 | Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$Check,[switch]$Configure)
 $ErrorActionPreference='Stop'
 if($PSVersionTable.PSEdition -ne 'Desktop'){throw 'Откройте Windows PowerShell 5.1 (powershell.exe).'}
 $files=@{}"""]
     pieces.append(source("protocol.ps1"))
+    pieces.append(source("ui.ps1"))
     for name in ["launch.ps1", "firewall.ps1"]:
         text = source(name).replace("# PROTOCOL_HELPER", source("protocol.ps1"))
+        text = text.replace("# LOCALIZATION", source("ui.ps1") + "\n$uiLanguage=Read-Language $AppDir")
+        text = text.replace("# COUNTRY_GUARD", source("country.ps1"))
         if name == "launch.ps1":
             bridge = base64.b64encode(source("Bridge.cs").encode()).decode()
             text = text.replace("# UPDATE_HELPER", source("update.ps1")).replace("BRIDGE_BASE64", bridge)

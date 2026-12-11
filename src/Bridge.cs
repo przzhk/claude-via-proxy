@@ -30,10 +30,18 @@ namespace ViaProxy {
         readonly byte[] credentials;
         readonly TcpListener listener;
         readonly SemaphoreSlim slots = new SemaphoreSlim(96);
+        readonly object gate = new object();
+        readonly System.Collections.Generic.HashSet<TcpClient> sockets =
+            new System.Collections.Generic.HashSet<TcpClient>();
+        readonly Timer deadline;
+        long expires;
+        volatile bool verified;
+        volatile bool closed;
+        public bool Closed {get {return closed;}}
         public int Tunnels;
         public volatile int LastStatus;
         public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
-        public Bridge(string ip,int port,string user,string password,int local,string scheme) {
+        public Bridge(string ip,int port,string user,string password,int local,string scheme,bool guarded) {
             protocol=scheme.ToLowerInvariant();
             if(protocol!="http" && protocol!="https" && protocol!="socks5")
                 throw new ArgumentException("Unsupported proxy protocol");
@@ -45,10 +53,44 @@ namespace ViaProxy {
             }
             listener = new TcpListener(IPAddress.Loopback,local);
             listener.ExclusiveAddressUse = true;
+            verified=!guarded;
+            if(guarded) deadline=new Timer(CheckDeadline,null,Timeout.Infinite,Timeout.Infinite);
             listener.Start();
             listener.BeginAcceptTcpClient(Accept,null);
         }
-        public void Dispose() { listener.Stop(); }
+        public void Renew(int seconds) {
+            lock(gate) {
+                if(closed || deadline==null || seconds<1 || seconds>50) throw new InvalidOperationException();
+                expires=DateTime.UtcNow.AddSeconds(seconds).Ticks;
+                verified=true;
+                deadline.Change(seconds*1000,Timeout.Infinite);
+            }
+        }
+        void CheckDeadline(object state) {
+            lock(gate) {
+                if(closed) return;
+                long remaining=(expires-DateTime.UtcNow.Ticks)/TimeSpan.TicksPerMillisecond;
+                if(remaining<=0) Dispose();
+                else deadline.Change((int)Math.Min(remaining,50000L),Timeout.Infinite);
+            }
+        }
+        bool Track(TcpClient socket) {
+            lock(gate) {
+                if(closed || (verified && deadline!=null && DateTime.UtcNow.Ticks>=expires)) return false;
+                sockets.Add(socket);
+                return true;
+            }
+        }
+        public void Dispose() {
+            lock(gate) {
+                if(closed) return;
+                closed=true;
+                if(deadline!=null) deadline.Dispose();
+                listener.Stop();
+                foreach(var socket in sockets) try {socket.Close();} catch {}
+                sockets.Clear();
+            }
+        }
         void Accept(IAsyncResult ar) {
             TcpClient client = null;
             try {
@@ -157,7 +199,9 @@ namespace ViaProxy {
         }
         async void Serve(TcpClient client) {
             bool opened=false;
+            TcpClient tracked=null;
             try {
+                if(!Track(client)) return;
                 client.ReceiveTimeout=10000;
                 NetworkStream local=client.GetStream();
                 string[] request=FirstLine(local).Split(' ');
@@ -166,12 +210,15 @@ namespace ViaProxy {
                     return;
                 }
                 string authority=request[1];
+                if(!verified && authority!="www.cloudflare.com:443") return;
                 if(!System.Text.RegularExpressions.Regex.IsMatch(authority,
                     @"\A(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}\z")) return;
                 int separator=authority.LastIndexOf(':');
                 int port=int.Parse(authority.Substring(separator+1));
                 if(port<1 || port>65535) return;
                 using(var upstream=new TcpClient(endpoint.AddressFamily)) {
+                    tracked=upstream;
+                    if(!Track(upstream)) return;
                     var dial=upstream.ConnectAsync(endpoint.Address,endpoint.Port);
                     if(await Task.WhenAny(dial,Task.Delay(9000))!=dial) throw new TimeoutException();
                     await dial;
@@ -195,7 +242,11 @@ namespace ViaProxy {
                     else if (error is SocketException) LastStatus=-3;
                 }
                 if(!opened) try { Send(client.GetStream(),"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"); } catch {}
-            } finally { client.Close(); slots.Release(); }
+            } finally {
+                lock(gate){sockets.Remove(client);if(tracked!=null) sockets.Remove(tracked);}
+                client.Close();
+                slots.Release();
+            }
         }
     }
 }

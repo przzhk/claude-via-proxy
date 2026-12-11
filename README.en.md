@@ -7,7 +7,7 @@
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.2.0" src="https://img.shields.io/badge/version-2.2.0-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.3.0" src="https://img.shields.io/badge/version-2.3.0-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
@@ -42,7 +42,7 @@ Without authentication use `203.0.113.10:8000`. Use a numeric IP. The `https://`
 
 ## Menu
 
-The console uses Russian. Choose a number and press Enter.
+Press **8** and Enter to switch from Russian to English. The preference is saved for your Windows account.
 
 | Key | Action |
 | --- | --- |
@@ -53,15 +53,25 @@ The console uses Russian. Choose a number and press Enter.
 | 5 | Restore proxy settings from a backup |
 | 6 | Remove the launcher and its firewall rules |
 | 7 | Turn automatic launcher updates on or off |
+| 8 | Switch between English and Russian |
+| 9 | Approve a new proxy country |
 | 0 | Exit |
 
 ## Diagnostics and updates
 
-**3 · Connection check.** The HTTPS timer measures a full request. IPinfo reports the exit IP and estimated country through the proxy. Rotating proxies may use another IP for Claude. A failed lookup does not invalidate HTTPS. The launcher does not log the IP.
+**3 · Connection quality.** The last successful HTTPS request through the proxy is rated fast (up to 1 s), normal (up to 2.5 s) or slow (over 2.5 s). This measures request latency, not bandwidth. Cloudflare reports an approximate country and exit IP. The launcher does not log that IP.
+
+**8 · Language.** Switch between Russian and English. The preference persists per Windows user. Restart the launcher to apply it to running dialogs.
+
+**9 · Country lock.** Setup pins the two-letter country code. The launcher checks [Cloudflare Trace](https://www.cloudflare.com/cdn-cgi/trace) through the proxy before launch and roughly every 30 seconds while monitoring. On mismatch, failed lookup or 50 seconds without verification, the relay closes existing tunnels and refuses new connections. Claude's window stays open. Firewall rules remain active.
+
+Quit Claude and restore the old proxy. For an intentional change, choose **9**, type the displayed code and reopen the shortcut. Use **9** if a background upgrade from 2.2 has no saved country.
+
+This is a periodic check. Changes between checks can go undetected. Rotating proxies may route different connections through different countries. Prefer a fixed region.
 
 **7 · Automatic updates.** Enabled by default. After Claude starts, the launcher checks the latest stable GitHub release in the background at most once per day. It verifies the installer SHA-256, replaces the launcher and embedded relay for the next launch, and keeps `launch.previous.ps1`. Elevated launches skip automatic updates.
 
-Both checks use your proxy. The permanent menu command uses PowerShell's regular GitHub connection. Option **1** refreshes all installation files and shortcuts.
+These checks use your proxy. The permanent menu command uses PowerShell's regular GitHub connection. Option **1** refreshes all installation files and shortcuts.
 
 ## Connection path
 
@@ -88,8 +98,8 @@ flowchart LR
 
 - **2** tests the new proxy before replacing settings. Backups are stored in `%LOCALAPPDATA%\ClaudeViaProxy\Backup-*`.
 - **5** restores proxy settings for the same Windows account and retains the current launcher version.
-- **6** requires typing `УДАЛИТЬ`. It removes launcher files, shortcuts and the package firewall rules for all users, allowing direct traffic again. Claude Desktop and backups remain.
-- Quit Claude from the tray first. Option **2** stops the idle 2.2.0 watcher immediately. A running 2.0.3 watcher may take up to three minutes to exit once during upgrade.
+- **6** requires typing `REMOVE` in English or `УДАЛИТЬ` in Russian. It removes launcher files, shortcuts and the package firewall rules for all users, allowing direct traffic again. Claude Desktop and backups remain.
+- Quit Claude from the tray first. Option **2** stops the idle 2.3.0 watcher immediately. A running 2.0.3 watcher may take up to three minutes to exit once during upgrade.
 
 Independent project. Unaffiliated with Anthropic.
 

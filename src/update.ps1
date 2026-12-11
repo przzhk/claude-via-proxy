@@ -10,11 +10,12 @@ function Request-ThroughRelay([int]$RelayPort,[string]$Url,[string]$OutputFile){
  if(!$OutputFile){return ($response -join [Environment]::NewLine)}
 }
 function Get-ExitLocation([int]$RelayPort){
- $info=Request-ThroughRelay $RelayPort 'https://ipinfo.io/json' | ConvertFrom-Json
- $ip=[string]$info.ip -as [ipaddress]
- if(!$ip -or $info.country -cnotmatch '^[A-Z]{2}$'){throw 'Location unavailable'}
+ $trace=Request-ThroughRelay $RelayPort 'https://www.cloudflare.com/cdn-cgi/trace'
+ $ip=[regex]::Match($trace,'(?m)^ip=([0-9a-fA-F:.]+)\r?$').Groups[1].Value -as [ipaddress]
+ $cc=[regex]::Match($trace,'(?m)^loc=([A-Z]{2})\r?$').Groups[1].Value
+ if(!$ip -or !$cc -or $cc -in 'XX','T1'){throw 'Location unavailable'}
  "ExitIP=$($ip.ToString())"
- "Country=$($info.country)"
+ "Country=$cc"
 }
 function Test-UpdateDue {
  if(Test-Path "$AppDir\updates.off"){return $false}

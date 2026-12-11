@@ -28,7 +28,7 @@ Check-Failure {Read-VerifiedLauncher $fixture $release}
 function Request-ThroughRelay($RelayPort,$Url,$OutputFile){
  if($RelayPort -ne 8899){throw 'Wrong relay'}
  if($OutputFile){Copy-Item -LiteralPath $fixture -Destination $OutputFile}
- elseif($Url -like 'https://ipinfo.io/*'){'{"ip":"203.0.113.1","country":"GB"}'}
+ elseif($Url -like 'https://www.cloudflare.com/*'){"ip=203.0.113.1`nloc=GB"}
  else{$meta|ConvertTo-Json -Depth 5}
 }
 function Note($msg){}

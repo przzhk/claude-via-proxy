@@ -8,8 +8,8 @@ root = Path(__file__).resolve().parents[1]
 ps = r"""
 $ErrorActionPreference='Stop'
 Add-Type -Path .\src\Bridge.cs
-$a=[ViaProxy.Bridge]::new('127.0.0.1',PORT,'','',0,'socks5')
-$b=[ViaProxy.Bridge]::new('127.0.0.1',PORT,'alice','p@ss',0,'socks5')
+$a=[ViaProxy.Bridge]::new('127.0.0.1',PORT,'','',0,'socks5',$false)
+$b=[ViaProxy.Bridge]::new('127.0.0.1',PORT,'alice','p@ss',0,'socks5',$false)
 Write-Output "$($a.Port) $($b.Port)"
 $null=[Console]::ReadLine()
 $a.Dispose()

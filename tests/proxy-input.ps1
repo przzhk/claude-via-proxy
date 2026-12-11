@@ -1,4 +1,5 @@
 ﻿$ErrorActionPreference='Stop'
+. ([scriptblock]::Create([IO.File]::ReadAllText("$PSScriptRoot\..\src\ui.ps1")))
 . ([scriptblock]::Create([IO.File]::ReadAllText("$PSScriptRoot\..\src\protocol.ps1")))
 . ([scriptblock]::Create([IO.File]::ReadAllText("$PSScriptRoot\..\src\setup.ps1")))
 $ep='203.0.113.18:8080'
