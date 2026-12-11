@@ -34,7 +34,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 This immediately runs the downloaded code with your current privileges.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.0/run.ps1 | iex
 ```
 </details>
 
@@ -82,4 +82,5 @@ Get-NetFirewallRule -Name 'CVP2-Guard-*' |
 Independent project, unaffiliated with Anthropic. Setup fetches the [NickVels installer](https://nickvels.ru/proxy/win-desktop.ps1), verifies SHA-256 and combines selected source sections with v2 changes locally. Installation requires access to NickVels and GitHub.
 
 [Security](SECURITY.md) · [Report a bug](https://github.com/przzhk/claude-via-proxy/issues/new/choose) · [Download icon](assets/claude-via-proxy.ico)
+
 
