@@ -32,7 +32,9 @@ namespace ViaProxy {
         public int Tunnels;
         public int LastStatus;
         public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
-        public Bridge(string ip,int port,string user,string password,int local) {
+        readonly bool tls;
+        public Bridge(string ip,int port,string user,string password,int local,bool useTls) {
+            tls=useTls;
             endpoint = new IPEndPoint(IPAddress.Parse(ip),port);
             auth = String.IsNullOrEmpty(user) ? "" : "Proxy-Authorization: Basic " +
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(user+":"+password)) + "\r\n";
@@ -52,7 +54,7 @@ namespace ViaProxy {
             } catch { if (client != null) client.Close(); }
         }
         // Do not buffer beyond the header boundary: the next bytes can be TLS.
-        static string FirstLine(NetworkStream stream) {
+        static string FirstLine(Stream stream) {
             var buf = new byte[16384];
             for (int n=0;n<buf.Length;n++) {
                 int c=stream.ReadByte();
@@ -63,7 +65,7 @@ namespace ViaProxy {
             }
             throw new InvalidDataException();
         }
-        static void Send(NetworkStream stream,string message) {
+        static void Send(Stream stream,string message) {
             byte[] b=Encoding.ASCII.GetBytes(message);
             stream.Write(b,0,b.Length);
         }
@@ -85,7 +87,12 @@ namespace ViaProxy {
                     if(await Task.WhenAny(dial,Task.Delay(9000))!=dial) throw new TimeoutException();
                     await dial;
                     upstream.ReceiveTimeout=10000;
-                    NetworkStream remote=upstream.GetStream();
+                    Stream remote=upstream.GetStream();
+                    if(tls) {
+                        var secure=new System.Net.Security.SslStream(remote,false);
+                        secure.AuthenticateAsClient(endpoint.Address.ToString());
+                        remote=secure;
+                    }
                     Send(remote,"CONNECT "+authority+" HTTP/1.1\r\nHost: "+authority+"\r\n"+auth+"\r\n");
                     string[] response=FirstLine(remote).Split(' ');
                     int status=int.Parse(response[1]);

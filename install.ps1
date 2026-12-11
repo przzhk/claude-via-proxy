@@ -1,4 +1,4 @@
-﻿# Claude via Proxy 2.0.4 | Windows PowerShell 5.1
+﻿# Claude via Proxy 2.0.5 | Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$Check,[switch]$Configure)
 $ErrorActionPreference='Stop'
@@ -90,7 +90,7 @@ if($Probe){
 }
 $wake=New-Object Threading.EventWaitHandle($false,[Threading.EventResetMode]::AutoReset,$(if($Probe){"Local\CVP2-Probe-$PID"}else{"Local\CVP2-Wake"}),[ref]$new)
 if(!$new){$null=$wake.Set();exit 0}
-$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port)
+$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port,[bool]$cfg.ProxyTls)
 $port=$bridge.Port
 $passwordForRelay=$null
 try {
@@ -185,7 +185,9 @@ namespace ViaProxy {
         public int Tunnels;
         public int LastStatus;
         public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
-        public Bridge(string ip,int port,string user,string password,int local) {
+        readonly bool tls;
+        public Bridge(string ip,int port,string user,string password,int local,bool useTls) {
+            tls=useTls;
             endpoint = new IPEndPoint(IPAddress.Parse(ip),port);
             auth = String.IsNullOrEmpty(user) ? "" : "Proxy-Authorization: Basic " +
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(user+":"+password)) + "\r\n";
@@ -205,7 +207,7 @@ namespace ViaProxy {
             } catch { if (client != null) client.Close(); }
         }
         // Do not buffer beyond the header boundary: the next bytes can be TLS.
-        static string FirstLine(NetworkStream stream) {
+        static string FirstLine(Stream stream) {
             var buf = new byte[16384];
             for (int n=0;n<buf.Length;n++) {
                 int c=stream.ReadByte();
@@ -216,7 +218,7 @@ namespace ViaProxy {
             }
             throw new InvalidDataException();
         }
-        static void Send(NetworkStream stream,string message) {
+        static void Send(Stream stream,string message) {
             byte[] b=Encoding.ASCII.GetBytes(message);
             stream.Write(b,0,b.Length);
         }
@@ -238,7 +240,12 @@ namespace ViaProxy {
                     if(await Task.WhenAny(dial,Task.Delay(9000))!=dial) throw new TimeoutException();
                     await dial;
                     upstream.ReceiveTimeout=10000;
-                    NetworkStream remote=upstream.GetStream();
+                    Stream remote=upstream.GetStream();
+                    if(tls) {
+                        var secure=new System.Net.Security.SslStream(remote,false);
+                        secure.AuthenticateAsClient(endpoint.Address.ToString());
+                        remote=secure;
+                    }
                     Send(remote,"CONNECT "+authority+" HTTP/1.1\r\nHost: "+authority+"\r\n"+auth+"\r\n");
                     string[] response=FirstLine(remote).Split(' ');
                     int status=int.Parse(response[1]);
@@ -310,6 +317,61 @@ function Set-LauncherFirewall {
 }
 
 
+function Convert-ProxyLine([string]$Line){
+ $value=$Line.Trim()
+ if($value -match '^("|'')(.*)\1$'){$value=$Matches[2].Trim()}
+ if(!$value -or $value -match '[\x00-\x08\x0a-\x1f\x7f]'){throw 'Вставьте одну строку прокси.'}
+ $tls=$false
+ if($value -match '^([a-z][a-z0-9+.-]*)://'){
+  if($Matches[1] -notin 'http','https'){throw 'Нужен HTTP или HTTPS прокси с поддержкой CONNECT.'}
+  $tls=$Matches[1] -eq 'https'
+  $value=$value.Substring($Matches[0].Length)
+ }
+ $endpoint='(?<ip>(?:[0-9]{1,3}\.){3}[0-9]{1,3}|\[[0-9a-f:.]+\]):(?<port>[0-9]{1,5})'
+ $auth='(?<user>[^:@\s]+):(?<pass>.+)'
+ $ok=$false
+ foreach($form in @($value,($value -replace '[\s,;|]+',':'))){
+  foreach($pattern in @("$endpoint/?","$auth@$endpoint/?","$endpoint@$auth","$($endpoint):$auth","$($auth):$endpoint/?")){
+   if($form -match "^$pattern$"){$ok=$true;break}
+  }
+  if($ok){break}
+ }
+ if(!$ok){throw 'Проверьте формат. Укажите IP вместо домена, например 203.0.113.10:8000:login:password.'}
+ $rawIP=$Matches.ip.Trim('[',']')
+ $port=[int]$Matches.port
+ $user=[string]$Matches.user
+ $password=[string]$Matches.pass
+ $address=$rawIP -as [ipaddress]
+ if(!$address -or ($address.AddressFamily -eq 'InterNetwork' -and $address.ToString() -ne $rawIP)){throw 'Проверьте IP-адрес.'}
+ if($port -lt 1 -or $port -gt 65535){throw 'Порт должен быть от 1 до 65535.'}
+ $encrypted=''
+ if($user){$encrypted=ConvertFrom-SecureString (ConvertTo-SecureString $password -AsPlainText -Force)}
+ return [pscustomobject]@{ProxyHost=$address.ToString();ProxyPort=$port;ProxyUser=$user;ProxyPass=$encrypted;ProxyTls=$tls;LocalPort=8899}
+}
+function Read-ProxyLine {
+ Say 'Вставьте прокси одной строкой' Cyan
+ Say '  IP:порт:логин:пароль     логин:пароль:IP:порт'
+ Say '  логин:пароль@IP:порт     IP:порт@логин:пароль'
+ Say '  http://логин:пароль@IP:порт     IP:порт'
+ Say 'Ввод скрыт. Пустая строка — назад.' DarkGray
+ while($true){
+  $secret=Read-Host '  Прокси' -AsSecureString
+  if(!$secret -or !$secret.Length){return}
+  try{
+   $parsed=Convert-ProxyLine ([Net.NetworkCredential]::new('proxy',$secret).Password)
+  }catch{
+   Say $_.Exception.Message Yellow
+   continue
+  }finally{$secret.Dispose()}
+  $protocol=if($parsed.ProxyTls){'HTTPS'}else{'HTTP'}
+  Say "Адрес   $($parsed.ProxyHost)   ·   Порт $($parsed.ProxyPort)   ·   $protocol" Cyan
+  if($parsed.ProxyUser){Say "Логин   $($parsed.ProxyUser)   ·   Пароль ••••••••"}
+  else{Say 'Без авторизации'}
+  $answer=Read-Host '  Всё верно? [Enter — да, н — исправить, 0 — назад]'
+  if($answer -eq '0'){return}
+  if($null -ne $answer -and $answer.Trim() -match '^(|д|да|y|yes)$'){return $parsed}
+ }
+}
 function Read-Settings {
  $path=Join-Path $dir config.json
  if($RestoreConfig){$c=$RestoreConfig}
@@ -323,13 +385,8 @@ function Read-Settings {
    }
   }
  }else{
-  $ip=Read-Host '  IP прокси  [Enter — назад]'
-  if(!$ip){return}
-  $port=[int](Read-Host 'Порт прокси')
-  $user=Read-Host 'Логин (Enter для прокси без авторизации)'
-  $pass=''
-  if($user){$pass=ConvertFrom-SecureString (Read-Host 'Пароль' -AsSecureString)}
-  $c=[pscustomobject]@{ProxyHost=$ip;ProxyPort=$port;ProxyUser=$user;ProxyPass=$pass;LocalPort=8899}
+  $c=Read-ProxyLine
+  if(!$c){return}
  }
  if(!($c.ProxyHost -as [ipaddress]) -or [int]$c.ProxyPort -lt 1 -or [int]$c.ProxyPort -gt 65535){throw 'Нужны IP и порт от 1 до 65535. Повторите с -Configure.'}
  if($c.ProxyUser -and $c.ProxyPass -notmatch '^01000000d08c9ddf'){$c.ProxyPass=ConvertFrom-SecureString (ConvertTo-SecureString $c.ProxyPass -AsPlainText -Force)}
@@ -3274,7 +3331,7 @@ function Say($msg,$color='Gray'){
 function Bar {Say ('─'*48) DarkGray}
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.4' Cyan
+ Say '✳  Claude via Proxy                         2.0.5' Cyan
  Bar
 }
 function Guard-State {
@@ -3370,7 +3427,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.4'
+  $link.Description='Claude via Proxy 2.0.5'
   $link.Save()
  }
 }
@@ -3402,7 +3459,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   Say 'Готово · Правило пакета и HTTPS проверены.' Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.4')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.0.5')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Save-Previous
@@ -3445,8 +3502,8 @@ if($Check){Setup -Check;return}
 if($Configure){Setup -Configure;return}
 if(!(Test-Path $cfgPath) -and !(Get-ChildItem -LiteralPath $dir -Directory -Filter "Backup-*" -ErrorAction SilentlyContinue)){
  Title
- Say 'Первая установка · HTTP CONNECT' Cyan
- Say 'Пароль хранится в Windows DPAPI. Для возврата нажмите Enter на поле IP.'
+ Say 'Первая установка · HTTP(S) CONNECT' Cyan
+ Say 'Пароль сохраняется через Windows DPAPI.'
  try{Setup}catch{Say $_.Exception.Message Yellow}
 }
 while($true){

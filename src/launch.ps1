@@ -83,7 +83,7 @@ if($Probe){
 }
 $wake=New-Object Threading.EventWaitHandle($false,[Threading.EventResetMode]::AutoReset,$(if($Probe){"Local\CVP2-Probe-$PID"}else{"Local\CVP2-Wake"}),[ref]$new)
 if(!$new){$null=$wake.Set();exit 0}
-$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port)
+$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port,[bool]$cfg.ProxyTls)
 $port=$bridge.Port
 $passwordForRelay=$null
 try {

@@ -28,6 +28,61 @@ function Set-LauncherFirewall {
 }
 
 
+function Convert-ProxyLine([string]$Line){
+ $value=$Line.Trim()
+ if($value -match '^("|'')(.*)\1$'){$value=$Matches[2].Trim()}
+ if(!$value -or $value -match '[\x00-\x08\x0a-\x1f\x7f]'){throw 'Вставьте одну строку прокси.'}
+ $tls=$false
+ if($value -match '^([a-z][a-z0-9+.-]*)://'){
+  if($Matches[1] -notin 'http','https'){throw 'Нужен HTTP или HTTPS прокси с поддержкой CONNECT.'}
+  $tls=$Matches[1] -eq 'https'
+  $value=$value.Substring($Matches[0].Length)
+ }
+ $endpoint='(?<ip>(?:[0-9]{1,3}\.){3}[0-9]{1,3}|\[[0-9a-f:.]+\]):(?<port>[0-9]{1,5})'
+ $auth='(?<user>[^:@\s]+):(?<pass>.+)'
+ $ok=$false
+ foreach($form in @($value,($value -replace '[\s,;|]+',':'))){
+  foreach($pattern in @("$endpoint/?","$auth@$endpoint/?","$endpoint@$auth","$($endpoint):$auth","$($auth):$endpoint/?")){
+   if($form -match "^$pattern$"){$ok=$true;break}
+  }
+  if($ok){break}
+ }
+ if(!$ok){throw 'Проверьте формат. Укажите IP вместо домена, например 203.0.113.10:8000:login:password.'}
+ $rawIP=$Matches.ip.Trim('[',']')
+ $port=[int]$Matches.port
+ $user=[string]$Matches.user
+ $password=[string]$Matches.pass
+ $address=$rawIP -as [ipaddress]
+ if(!$address -or ($address.AddressFamily -eq 'InterNetwork' -and $address.ToString() -ne $rawIP)){throw 'Проверьте IP-адрес.'}
+ if($port -lt 1 -or $port -gt 65535){throw 'Порт должен быть от 1 до 65535.'}
+ $encrypted=''
+ if($user){$encrypted=ConvertFrom-SecureString (ConvertTo-SecureString $password -AsPlainText -Force)}
+ return [pscustomobject]@{ProxyHost=$address.ToString();ProxyPort=$port;ProxyUser=$user;ProxyPass=$encrypted;ProxyTls=$tls;LocalPort=8899}
+}
+function Read-ProxyLine {
+ Say 'Вставьте прокси одной строкой' Cyan
+ Say '  IP:порт:логин:пароль     логин:пароль:IP:порт'
+ Say '  логин:пароль@IP:порт     IP:порт@логин:пароль'
+ Say '  http://логин:пароль@IP:порт     IP:порт'
+ Say 'Ввод скрыт. Пустая строка — назад.' DarkGray
+ while($true){
+  $secret=Read-Host '  Прокси' -AsSecureString
+  if(!$secret -or !$secret.Length){return}
+  try{
+   $parsed=Convert-ProxyLine ([Net.NetworkCredential]::new('proxy',$secret).Password)
+  }catch{
+   Say $_.Exception.Message Yellow
+   continue
+  }finally{$secret.Dispose()}
+  $protocol=if($parsed.ProxyTls){'HTTPS'}else{'HTTP'}
+  Say "Адрес   $($parsed.ProxyHost)   ·   Порт $($parsed.ProxyPort)   ·   $protocol" Cyan
+  if($parsed.ProxyUser){Say "Логин   $($parsed.ProxyUser)   ·   Пароль ••••••••"}
+  else{Say 'Без авторизации'}
+  $answer=Read-Host '  Всё верно? [Enter — да, н — исправить, 0 — назад]'
+  if($answer -eq '0'){return}
+  if($null -ne $answer -and $answer.Trim() -match '^(|д|да|y|yes)$'){return $parsed}
+ }
+}
 function Read-Settings {
  $path=Join-Path $dir config.json
  if($RestoreConfig){$c=$RestoreConfig}
@@ -41,13 +96,8 @@ function Read-Settings {
    }
   }
  }else{
-  $ip=Read-Host '  IP прокси  [Enter — назад]'
-  if(!$ip){return}
-  $port=[int](Read-Host 'Порт прокси')
-  $user=Read-Host 'Логин (Enter для прокси без авторизации)'
-  $pass=''
-  if($user){$pass=ConvertFrom-SecureString (Read-Host 'Пароль' -AsSecureString)}
-  $c=[pscustomobject]@{ProxyHost=$ip;ProxyPort=$port;ProxyUser=$user;ProxyPass=$pass;LocalPort=8899}
+  $c=Read-ProxyLine
+  if(!$c){return}
  }
  if(!($c.ProxyHost -as [ipaddress]) -or [int]$c.ProxyPort -lt 1 -or [int]$c.ProxyPort -gt 65535){throw 'Нужны IP и порт от 1 до 65535. Повторите с -Configure.'}
  if($c.ProxyUser -and $c.ProxyPass -notmatch '^01000000d08c9ddf'){$c.ProxyPass=ConvertFrom-SecureString (ConvertTo-SecureString $c.ProxyPass -AsPlainText -Force)}

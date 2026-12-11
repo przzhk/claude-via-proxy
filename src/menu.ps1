@@ -16,7 +16,7 @@ function Say($msg,$color='Gray'){
 function Bar {Say ('─'*48) DarkGray}
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.4' Cyan
+ Say '✳  Claude via Proxy                         2.0.5' Cyan
  Bar
 }
 function Guard-State {
@@ -112,7 +112,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.4'
+  $link.Description='Claude via Proxy 2.0.5'
   $link.Save()
  }
 }
@@ -144,7 +144,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
   Say 'Готово · Правило пакета и HTTPS проверены.' Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.4')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.0.5')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Save-Previous
@@ -187,8 +187,8 @@ if($Check){Setup -Check;return}
 if($Configure){Setup -Configure;return}
 if(!(Test-Path $cfgPath) -and !(Get-ChildItem -LiteralPath $dir -Directory -Filter "Backup-*" -ErrorAction SilentlyContinue)){
  Title
- Say 'Первая установка · HTTP CONNECT' Cyan
- Say 'Пароль хранится в Windows DPAPI. Для возврата нажмите Enter на поле IP.'
+ Say 'Первая установка · HTTP(S) CONNECT' Cyan
+ Say 'Пароль сохраняется через Windows DPAPI.'
  try{Setup}catch{Say $_.Exception.Message Yellow}
 }
 while($true){
