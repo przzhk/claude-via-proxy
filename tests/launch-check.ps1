@@ -17,7 +17,8 @@ $script:launches=0
 foreach($row in @(
  '404 200 0 1 1 1','404 200 0 0 0 3','000 407 56 0 0 1',
  '000 -2 28 0 0 3','000 -1 60 0 0 1','403 200 0 1 0 1',
- '429 200 0 1 0 1','503 200 0 1 0 3','200 200 0 1 1 1'
+ '429 200 0 1 0 1','503 200 0 1 0 3','200 200 0 1 1 1',
+ '000 -10 56 0 0 1','000 -11 56 0 0 1','000 -12 56 0 0 1','000 -102 56 0 0 1'
 )){
  $http,$status,$exitCode,$fresh,$allowed,$attempts=$row.Split(' ')
  $script:sample=[pscustomobject]@{Http=$http;Status=[int]$status;ExitCode=[int]$exitCode;Fresh=($fresh -eq '1')}
@@ -27,4 +28,4 @@ foreach($row in @(
  try{Start-Protected}catch{$failed=$true;if($_.Exception.Message -notlike '*Claude*'){throw}}
  if(($failed -eq ($allowed -eq '1')) -or $script:launches-$before -ne [int]$allowed -or $script:checks -ne [int]$attempts){throw "Failed: $row"}
 }
-'9 launch cases passed'
+'13 launch cases passed'

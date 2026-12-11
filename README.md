@@ -2,12 +2,12 @@
   <img src="assets/claude-3d-v2.png" width="142" alt="Claude via Proxy">
 </p>
 <h1 align="center">Claude via Proxy</h1>
-<p align="center">Запуск Claude Desktop через HTTP-прокси в Windows.<br>Сетевые правила остаются активными, даже когда лаунчер закрыт.</p>
+<p align="center">Запуск Claude Desktop через HTTP, HTTPS или SOCKS5 в Windows.<br>Сетевые правила остаются активными, даже когда лаунчер закрыт.</p>
 <p align="center">
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.8" src="https://img.shields.io/badge/version-2.0.8-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.1.0" src="https://img.shields.io/badge/version-2.1.0-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
@@ -17,13 +17,15 @@
 Закройте Claude через меню в трее. Откройте **Windows PowerShell 5.1** и выполните команду. Если Windows запросит разрешение на настройку брандмауэра, подтвердите его.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.8/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.1.0/run.ps1 | iex
 ```
 
 **Первый запуск или пункт 2** · Вставьте прокси одной строкой и нажмите Enter. Проверьте адрес и логин, затем подтвердите Enter. При вводе видна вся строка, включая пароль. В сводке пароль скрыт. Пустая строка возвращает в меню.
 
+**SOCKS5** · Вставьте `socks5://login:password@203.0.113.10:1080` или `socks5://203.0.113.10:1080`. Для `socks5://` и `socks5h://` домен назначения передаётся прокси. Без префикса используется HTTP. Поддерживается TCP CONNECT.
+
 <details>
-<summary>Примеры для одного и того же прокси</summary>
+<summary>Другие форматы ввода</summary>
 
 ```text
 203.0.113.10:8000:login:password
@@ -33,7 +35,7 @@ http://login:password@203.0.113.10:8000
 login:password:203.0.113.10:8000
 ```
 
-Без авторизации достаточно `203.0.113.10:8000`. Адрес указывается в виде IP. Для `https://` нужен прокси с TLS и действительным сертификатом для этого IP. SOCKS не поддерживается.
+Без авторизации достаточно `203.0.113.10:8000`. Адрес указывается в виде IP. Для `https://` нужен прокси с TLS и действительным сертификатом для этого IP. Для SOCKS5 с паролем используйте защищённый канал до прокси.
 </details>
 
 **Уже установлено?** Та же команда откроет меню. Выберите **1**, чтобы обновить лаунчер. При открытии меню файлы не меняются.
@@ -41,9 +43,10 @@ login:password:203.0.113.10:8000
 ## Меню
 
 ```text
-  ✳  Claude via Proxy                         2.0.8
+  ✳  Claude via Proxy                         2.1.0
   ────────────────────────────────────────────────
-  Лаунчер     установлен · 2.0.8
+  Лаунчер     установлен · 2.1.0
+  Прокси      SOCKS5 · с авторизацией
   Блокировка  правило пакета активно
   HTTPS       не проверено
   ────────────────────────────────────────────────
@@ -57,7 +60,7 @@ login:password:203.0.113.10:8000
   [0]  Выход
 ```
 
-Пункт **3** проверяет HTTPS через отдельный локальный порт. Появится время последней успешной проверки. Пункт **4** запускает приложение через ярлык.
+Пункт **3** проверяет HTTPS через отдельный локальный порт. Меню показывает длительность HTTPS-запроса в миллисекундах и время проверки. Пункт **4** запускает приложение через ярлык.
 
 ## Маршрут соединения
 
@@ -66,7 +69,7 @@ login:password:203.0.113.10:8000
 ```mermaid
 flowchart LR
     A[Claude Desktop] --> B["127.0.0.1 · relay"]
-    B -->|CONNECT| C[HTTP proxy]
+    B -->|CONNECT| C[HTTP / HTTPS / SOCKS5]
     C --> D[Claude API]
     A -.->|Напрямую| E["Блокировка Windows Firewall"]
     style E fill:#913826,color:#fff,stroke:#f48762
@@ -78,14 +81,14 @@ flowchart LR
 
 ## Один файл
 
-[Скачать install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.0.8/install.ps1) · Внутри лаунчер, релей, правила и значок. После скачивания GitHub для запуска файла не нужен. Проверка соединения требует доступа к API через прокси.
+[Скачать install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.1.0/install.ps1) · Внутри лаунчер, релей, правила и значок. После скачивания GitHub для запуска файла не нужен. Проверка соединения требует доступа к API через прокси.
 
 ## Настройки и удаление
 
 - **2** проверяет новые данные до замены. Перед изменениями сохраняется копия в `%LOCALAPPDATA%\ClaudeViaProxy\Backup-*`.
 - **5** восстанавливает параметры прокси в той же учётной записи Windows. Текущая версия лаунчера сохраняется.
 - **6** требует ввести `УДАЛИТЬ`. Удаляются ярлыки, рабочие файлы и правила пакета для всех пользователей. Снова станут возможны прямые подключения. Claude Desktop и копии остаются.
-- Перед изменениями выберите Quit в трее. Пункт **2** сразу останавливает ожидающий наблюдатель версии 2.0.8. При первом переходе с 2.0.3 старому процессу может понадобиться до трёх минут.
+- Перед изменениями выберите Quit в трее. Пункт **2** сразу останавливает ожидающий наблюдатель версии 2.1.0. При первом переходе с 2.0.3 старому процессу может понадобиться до трёх минут.
 
 Независимый проект. Не связан с Anthropic.
 

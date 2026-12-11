@@ -1,6 +1,7 @@
 param([switch]$Probe,[switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 $AppDir=$PSScriptRoot
+# PROTOCOL_HELPER
 $env:PSModulePath="$PSHOME\Modules;$env:ProgramFiles\WindowsPowerShell\Modules"
 function Note([string]$message){
  try{
@@ -55,10 +56,19 @@ function Invoke-RelayProbe {
 function Assert-Relay {
  foreach($pause in 0,2,5){
   if($pause){Start-Sleep -Seconds $pause}
+  $clock=[Diagnostics.Stopwatch]::StartNew()
   $probeResult=Invoke-RelayProbe
+  $clock.Stop()
   $status=$probeResult.Status
   # HEAD / at api.anthropic.com normally returns 404 without API credentials.
-  if($probeResult.Fresh -and $probeResult.ExitCode -eq 0 -and $probeResult.Http -match '^(2\d\d|404|405)$'){return}
+  if($probeResult.Fresh -and $probeResult.ExitCode -eq 0 -and $probeResult.Http -match '^(2\d\d|404|405)$'){
+   if($Probe){Write-Output "DurationMs=$($clock.ElapsedMilliseconds)"}
+   return
+  }
+  if($status -eq -10){$why='Некорректный ответ SOCKS5. Проверьте протокол и порт.';break}
+  if($status -eq -11){$why='SOCKS5 не принял способ авторизации. Проверьте, нужен ли логин.';break}
+  if($status -eq -12){$why='SOCKS5 отклонил логин или пароль. Проверьте их в пункте 2.';break}
+  if($status -le -101){$why="SOCKS5 отказал в подключении к api.anthropic.com (код $(-100-$status)).";break}
   if($status -eq 407){$why='Прокси отклонил логин или пароль (407). Проверьте их в пункте 2.';break}
   if($status -eq -1 -or $probeResult.ExitCode -in 35,51,58,60,77){
    $why='Не удалось установить защищённое соединение TLS. Проверьте сертификат и тип прокси.';break
@@ -108,7 +118,7 @@ if($Probe){
 }
 $wake=New-Object Threading.EventWaitHandle($false,[Threading.EventResetMode]::AutoReset,$(if($Probe){"Local\CVP2-Probe-$PID"}else{"Local\CVP2-Wake"}),[ref]$new)
 if(!$new){$null=$wake.Set();exit 0}
-$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port,[bool]$cfg.ProxyTls)
+$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port,(Get-ProxyProtocol $cfg))
 $port=$bridge.Port
 $passwordForRelay=$null
 try {

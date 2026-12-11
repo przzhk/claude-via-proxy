@@ -1,13 +1,35 @@
-﻿# Claude via Proxy 2.0.8 | Windows PowerShell 5.1
+﻿# Claude via Proxy 2.1.0 | Windows PowerShell 5.1
 [CmdletBinding()]
 param([switch]$Check,[switch]$Configure)
 $ErrorActionPreference='Stop'
 if($PSVersionTable.PSEdition -ne 'Desktop'){throw 'Откройте Windows PowerShell 5.1 (powershell.exe).'}
 $files=@{}
+function Get-ProxyProtocol($Settings){
+ if(!$Settings.ProxyProtocol){
+  if($Settings.ProxyTls){return 'https'}
+  return 'http'
+ }
+ $scheme=([string]$Settings.ProxyProtocol).ToLowerInvariant()
+ if($scheme -eq 'socks5h'){return 'socks5'}
+ if($scheme -notin 'http','https','socks5'){throw 'Нужен HTTP, HTTPS или SOCKS5.'}
+ return $scheme
+}
+
 $files['launch.ps1']=@'
 param([switch]$Probe,[switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 $AppDir=$PSScriptRoot
+function Get-ProxyProtocol($Settings){
+ if(!$Settings.ProxyProtocol){
+  if($Settings.ProxyTls){return 'https'}
+  return 'http'
+ }
+ $scheme=([string]$Settings.ProxyProtocol).ToLowerInvariant()
+ if($scheme -eq 'socks5h'){return 'socks5'}
+ if($scheme -notin 'http','https','socks5'){throw 'Нужен HTTP, HTTPS или SOCKS5.'}
+ return $scheme
+}
+
 $env:PSModulePath="$PSHOME\Modules;$env:ProgramFiles\WindowsPowerShell\Modules"
 function Note([string]$message){
  try{
@@ -62,10 +84,19 @@ function Invoke-RelayProbe {
 function Assert-Relay {
  foreach($pause in 0,2,5){
   if($pause){Start-Sleep -Seconds $pause}
+  $clock=[Diagnostics.Stopwatch]::StartNew()
   $probeResult=Invoke-RelayProbe
+  $clock.Stop()
   $status=$probeResult.Status
   # HEAD / at api.anthropic.com normally returns 404 without API credentials.
-  if($probeResult.Fresh -and $probeResult.ExitCode -eq 0 -and $probeResult.Http -match '^(2\d\d|404|405)$'){return}
+  if($probeResult.Fresh -and $probeResult.ExitCode -eq 0 -and $probeResult.Http -match '^(2\d\d|404|405)$'){
+   if($Probe){Write-Output "DurationMs=$($clock.ElapsedMilliseconds)"}
+   return
+  }
+  if($status -eq -10){$why='Некорректный ответ SOCKS5. Проверьте протокол и порт.';break}
+  if($status -eq -11){$why='SOCKS5 не принял способ авторизации. Проверьте, нужен ли логин.';break}
+  if($status -eq -12){$why='SOCKS5 отклонил логин или пароль. Проверьте их в пункте 2.';break}
+  if($status -le -101){$why="SOCKS5 отказал в подключении к api.anthropic.com (код $(-100-$status)).";break}
   if($status -eq 407){$why='Прокси отклонил логин или пароль (407). Проверьте их в пункте 2.';break}
   if($status -eq -1 -or $probeResult.ExitCode -in 35,51,58,60,77){
    $why='Не удалось установить защищённое соединение TLS. Проверьте сертификат и тип прокси.';break
@@ -115,7 +146,7 @@ if($Probe){
 }
 $wake=New-Object Threading.EventWaitHandle($false,[Threading.EventResetMode]::AutoReset,$(if($Probe){"Local\CVP2-Probe-$PID"}else{"Local\CVP2-Wake"}),[ref]$new)
 if(!$new){$null=$wake.Set();exit 0}
-$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port,[bool]$cfg.ProxyTls)
+$bridge=[ViaProxy.Bridge]::new($cfg.ProxyHost,$cfg.ProxyPort,$cfg.ProxyUser,$passwordForRelay,$port,(Get-ProxyProtocol $cfg))
 $port=$bridge.Port
 $passwordForRelay=$null
 try {
@@ -196,18 +227,23 @@ namespace ViaProxy {
             } finally { Marshal.ReleaseComObject(obj); }
         }
         readonly IPEndPoint endpoint;
-        readonly string auth;
+        readonly string protocol;
+        readonly byte[] credentials;
         readonly TcpListener listener;
         readonly SemaphoreSlim slots = new SemaphoreSlim(96);
         public int Tunnels;
         public volatile int LastStatus;
         public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
-        readonly bool tls;
-        public Bridge(string ip,int port,string user,string password,int local,bool useTls) {
-            tls=useTls;
+        public Bridge(string ip,int port,string user,string password,int local,string scheme) {
+            protocol=scheme.ToLowerInvariant();
+            if(protocol!="http" && protocol!="https" && protocol!="socks5")
+                throw new ArgumentException("Unsupported proxy protocol");
             endpoint = new IPEndPoint(IPAddress.Parse(ip),port);
-            auth = String.IsNullOrEmpty(user) ? "" : "Proxy-Authorization: Basic " +
-                Convert.ToBase64String(Encoding.UTF8.GetBytes(user+":"+password)) + "\r\n";
+            if(!String.IsNullOrEmpty(user)) {
+                credentials=protocol=="socks5" ? SocksCredentials(user,password) :
+                    Encoding.ASCII.GetBytes("Proxy-Authorization: Basic " +
+                        Convert.ToBase64String(Encoding.UTF8.GetBytes(user+":"+password)) + "\r\n");
+            }
             listener = new TcpListener(IPAddress.Loopback,local);
             listener.ExclusiveAddressUse = true;
             listener.Start();
@@ -239,6 +275,87 @@ namespace ViaProxy {
             byte[] b=Encoding.ASCII.GetBytes(message);
             stream.Write(b,0,b.Length);
         }
+        static byte[] SocksCredentials(string user,string password) {
+            byte[] u=Encoding.UTF8.GetBytes(user), p=Encoding.UTF8.GetBytes(password);
+            if(u.Length>255 || p.Length<1 || p.Length>255) throw new ArgumentException("SOCKS5 credentials must be 1-255 bytes");
+            byte[] packet=new byte[3+u.Length+p.Length];
+            packet[0]=1;
+            packet[1]=(byte)u.Length;
+            u.CopyTo(packet,2);
+            packet[2+u.Length]=(byte)p.Length;
+            p.CopyTo(packet,3+u.Length);
+            return packet;
+        }
+        static byte[] ReadExact(Stream s,int count) {
+            byte[] data=new byte[count];
+            for(int pos=0;pos<count;) {
+                int n=s.Read(data,pos,count-pos);
+                if(n==0) throw new EndOfStreamException();
+                pos+=n;
+            }
+            return data;
+        }
+        void Fail(int status) {
+            LastStatus=status;
+            throw new InvalidDataException();
+        }
+        // RFC 1928 CONNECT only. Never resolve a destination hostname on this computer.
+        void OpenSocks(Stream s,string host,int port) {
+            byte method=(byte)(credentials==null ? 0 : 2);
+            s.Write(new byte[]{5,1,method},0,3);
+            var greeting=ReadExact(s,2);
+            if(greeting[0]!=5) Fail(-10);
+            if(greeting[1]!=method) Fail(-11);
+            if(credentials!=null) {
+                s.Write(credentials,0,credentials.Length);
+                var auth=ReadExact(s,2);
+                if(auth[0]!=1 || auth[1]!=0) Fail(-12);
+            }
+            IPAddress ip;
+            using(var request=new MemoryStream()) {
+                request.Write(new byte[]{5,1,0},0,3);
+                if(IPAddress.TryParse(host,out ip)) {
+                    byte[] address=ip.GetAddressBytes();
+                    request.WriteByte((byte)(address.Length==4 ? 1 : 4));
+                    request.Write(address,0,address.Length);
+                } else {
+                    byte[] domain=Encoding.ASCII.GetBytes(host);
+                    if(domain.Length==0 || domain.Length>255) Fail(-10);
+                    request.WriteByte(3);
+                    request.WriteByte((byte)domain.Length);
+                    request.Write(domain,0,domain.Length);
+                }
+                request.WriteByte((byte)(port>>8));
+                request.WriteByte((byte)(port&255));
+                request.WriteTo(s);
+            }
+            var reply=ReadExact(s,4);
+            if(reply[0]!=5 || reply[2]!=0) Fail(-10);
+            if(reply[1]!=0) Fail(-100-reply[1]);
+            int size=reply[3]==1 ? 4 : reply[3]==4 ? 16 : reply[3]==3 ? ReadExact(s,1)[0] : 0;
+            if(size==0) Fail(-10);
+            ReadExact(s,size+2);
+            LastStatus=200;
+        }
+        Stream OpenTunnel(Stream remote,string authority,int separator,int port) {
+            if(protocol=="socks5") {
+                OpenSocks(remote,authority.Substring(0,separator).Trim('[',']'),port);
+                return remote;
+            }
+            if(protocol=="https") {
+                var secure=new System.Net.Security.SslStream(remote,false);
+                secure.AuthenticateAsClient(endpoint.Address.ToString());
+                remote=secure;
+            }
+            Send(remote,"CONNECT "+authority+" HTTP/1.1\r\nHost: "+authority+"\r\n");
+            if(credentials!=null) remote.Write(credentials,0,credentials.Length);
+            Send(remote,"\r\n");
+            string[] response=FirstLine(remote).Split(' ');
+            int status=int.Parse(response[1]);
+            LastStatus=status;
+            if(status<200 || status>=300) throw new IOException();
+            return remote;
+        }
         async void Serve(TcpClient client) {
             bool opened=false;
             try {
@@ -252,22 +369,15 @@ namespace ViaProxy {
                 string authority=request[1];
                 if(!System.Text.RegularExpressions.Regex.IsMatch(authority,
                     @"\A(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}\z")) return;
+                int separator=authority.LastIndexOf(':');
+                int port=int.Parse(authority.Substring(separator+1));
+                if(port<1 || port>65535) return;
                 using(var upstream=new TcpClient(endpoint.AddressFamily)) {
                     var dial=upstream.ConnectAsync(endpoint.Address,endpoint.Port);
                     if(await Task.WhenAny(dial,Task.Delay(9000))!=dial) throw new TimeoutException();
                     await dial;
                     upstream.ReceiveTimeout=10000;
-                    Stream remote=upstream.GetStream();
-                    if(tls) {
-                        var secure=new System.Net.Security.SslStream(remote,false);
-                        secure.AuthenticateAsClient(endpoint.Address.ToString());
-                        remote=secure;
-                    }
-                    Send(remote,"CONNECT "+authority+" HTTP/1.1\r\nHost: "+authority+"\r\n"+auth+"\r\n");
-                    string[] response=FirstLine(remote).Split(' ');
-                    int status=int.Parse(response[1]);
-                    LastStatus=status;
-                    if(status<200 || status>=300) throw new IOException();
+                    Stream remote=OpenTunnel(upstream.GetStream(),authority,separator,port);
                     client.ReceiveTimeout=upstream.ReceiveTimeout=0;
                     Send(local,"HTTP/1.1 200 Connection Established\r\n\r\n");
                     opened=true;
@@ -342,10 +452,9 @@ function Convert-ProxyLine([string]$Line){
  $value=$Line.Trim()
  if($value -match '^("|'')(.*)\1$'){$value=$Matches[2].Trim()}
  if(!$value -or $value -match '[\x00-\x08\x0a-\x1f\x7f]'){throw 'Вставьте одну строку прокси.'}
- $tls=$false
+ $scheme='http'
  if($value -match '^([a-z][a-z0-9+.-]*)://'){
-  if($Matches[1] -notin 'http','https'){throw 'Нужен HTTP или HTTPS прокси с поддержкой CONNECT.'}
-  $tls=$Matches[1] -eq 'https'
+  $scheme=Get-ProxyProtocol @{ProxyProtocol=$Matches[1]}
   $value=$value.Substring($Matches[0].Length)
  }
  $endpoint='(?<ip>(?:[0-9]{1,3}\.){3}[0-9]{1,3}|\[[0-9a-f:.]+\]):(?<port>[0-9]{1,5})'
@@ -365,9 +474,12 @@ function Convert-ProxyLine([string]$Line){
  $address=$rawIP -as [ipaddress]
  if(!$address -or ($address.AddressFamily -eq 'InterNetwork' -and $address.ToString() -ne $rawIP)){throw 'Проверьте IP-адрес.'}
  if($port -lt 1 -or $port -gt 65535){throw 'Порт должен быть от 1 до 65535.'}
+ if($scheme -eq 'socks5' -and ([Text.Encoding]::UTF8.GetByteCount($user) -gt 255 -or [Text.Encoding]::UTF8.GetByteCount($password) -gt 255)){
+  throw 'SOCKS5 допускает до 255 байт на логин и пароль по отдельности.'
+ }
  $encrypted=''
  if($user){$encrypted=ConvertFrom-SecureString (ConvertTo-SecureString $password -AsPlainText -Force)}
- return [pscustomobject]@{ProxyHost=$address.ToString();ProxyPort=$port;ProxyUser=$user;ProxyPass=$encrypted;ProxyTls=$tls;LocalPort=8899}
+ return [pscustomobject]@{ProxyHost=$address.ToString();ProxyPort=$port;ProxyUser=$user;ProxyPass=$encrypted;ProxyTls=($scheme -eq 'https');ProxyProtocol=$scheme;LocalPort=8899}
 }
 function Read-ProxyLine {
  Section 'Настройка прокси'
@@ -378,6 +490,9 @@ function Read-ProxyLine {
  Say '  логин:пароль@IP:порт'
  Say '  IP:порт@логин:пароль'
  Say '  http://логин:пароль@IP:порт'
+ Say '  https://логин:пароль@IP:порт'
+ Say '  socks5://логин:пароль@IP:порт'
+ Say '  socks5://IP:порт           без авторизации'
  Say '  IP:порт                    без авторизации'
  Say ''
  Say 'При вводе пароль виден.' Yellow
@@ -408,7 +523,7 @@ function Read-ProxyLine {
    Say $_.Exception.Message Yellow
    continue
   }finally{$line=$null}
-  $protocol=if($parsed.ProxyTls){'HTTPS'}else{'HTTP'}
+  $protocol=(Get-ProxyProtocol $parsed).ToUpperInvariant()
   Section 'Проверьте данные'
   Say "Адрес       $($parsed.ProxyHost)"
   Say "Порт        $($parsed.ProxyPort)"
@@ -3388,7 +3503,7 @@ function Section($caption) {
 }
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.8' Cyan
+ Say '✳  Claude via Proxy                         2.1.0' Cyan
  Bar
 }
 function Guard-State {
@@ -3408,6 +3523,12 @@ function Show-Menu {
  if((Test-Path "$dir\launch.ps1") -and (Test-Path $cfgPath)){
   $ver=if(Test-Path $v){[IO.File]::ReadAllText($v).Trim()}else{'предыдущая версия'}
   Say "Лаунчер     установлен · $ver" Green
+  try{
+   $saved=[IO.File]::ReadAllText($cfgPath)|ConvertFrom-Json
+   $kind=(Get-ProxyProtocol $saved).ToUpperInvariant()
+   $mode=if($saved.ProxyUser){'с авторизацией'}else{'без авторизации'}
+   Say "Прокси      $kind · $mode" Cyan
+  }catch{Say 'Прокси      проверьте настройки' Yellow}
  }else{Say 'Лаунчер     не установлен' Yellow}
  if(Guard-State){Say 'Блокировка  правило пакета активно' Green}
  else{Say 'Блокировка  не подтверждена' Yellow}
@@ -3484,7 +3605,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.8'
+  $link.Description='Claude via Proxy 2.1.0'
   $link.Save()
  }
 }
@@ -3512,12 +3633,13 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
    if("$result" -match '^CVP: (.+)$'){throw $Matches[1]}
    throw 'Проверка не пройдена. Проверьте правила, IP, порт и авторизацию. Настройки не заменены.'
   }
-  $health.Result='проверено · '+(Get-Date -Format HH:mm:ss)
+  $elapsed=($result -match '^DurationMs=\d+$' | Select-Object -First 1) -replace '^DurationMs=',''
+  $health.Result="OK · $elapsed мс · $(Get-Date -Format HH:mm:ss)"
   $health.Color='Green'
-  Say 'Блокировка активна. HTTPS работает.' Green
+  Say "Блокировка активна. HTTPS работает · $elapsed мс" Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.8')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.1.0')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Section 'Сохранение настроек'
@@ -3564,7 +3686,7 @@ if($Check){Setup -Check;return}
 if($Configure){Setup -Configure;return}
 if(!(Test-Path $cfgPath) -and !(Get-ChildItem -LiteralPath $dir -Directory -Filter "Backup-*" -ErrorAction SilentlyContinue)){
  Title
- Say 'Первая установка · HTTP(S) CONNECT' Cyan
+ Say 'Первая установка · HTTP / HTTPS / SOCKS5' Cyan
  Say 'Пароль сохраняется через Windows DPAPI.'
  try{Setup}catch{Say $_.Exception.Message Yellow}
 }

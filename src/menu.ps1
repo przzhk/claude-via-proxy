@@ -21,7 +21,7 @@ function Section($caption) {
 }
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.0.8' Cyan
+ Say '✳  Claude via Proxy                         2.1.0' Cyan
  Bar
 }
 function Guard-State {
@@ -41,6 +41,12 @@ function Show-Menu {
  if((Test-Path "$dir\launch.ps1") -and (Test-Path $cfgPath)){
   $ver=if(Test-Path $v){[IO.File]::ReadAllText($v).Trim()}else{'предыдущая версия'}
   Say "Лаунчер     установлен · $ver" Green
+  try{
+   $saved=[IO.File]::ReadAllText($cfgPath)|ConvertFrom-Json
+   $kind=(Get-ProxyProtocol $saved).ToUpperInvariant()
+   $mode=if($saved.ProxyUser){'с авторизацией'}else{'без авторизации'}
+   Say "Прокси      $kind · $mode" Cyan
+  }catch{Say 'Прокси      проверьте настройки' Yellow}
  }else{Say 'Лаунчер     не установлен' Yellow}
  if(Guard-State){Say 'Блокировка  правило пакета активно' Green}
  else{Say 'Блокировка  не подтверждена' Yellow}
@@ -117,7 +123,7 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.0.8'
+  $link.Description='Claude via Proxy 2.1.0'
   $link.Save()
  }
 }
@@ -145,12 +151,13 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig){
    if("$result" -match '^CVP: (.+)$'){throw $Matches[1]}
    throw 'Проверка не пройдена. Проверьте правила, IP, порт и авторизацию. Настройки не заменены.'
   }
-  $health.Result='проверено · '+(Get-Date -Format HH:mm:ss)
+  $elapsed=($result -match '^DurationMs=\d+$' | Select-Object -First 1) -replace '^DurationMs=',''
+  $health.Result="OK · $elapsed мс · $(Get-Date -Format HH:mm:ss)"
   $health.Color='Green'
-  Say 'Блокировка активна. HTTPS работает.' Green
+  Say "Блокировка активна. HTTPS работает · $elapsed мс" Green
   if($Check){return}
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.0.8')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.1.0')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Section 'Сохранение настроек'
@@ -197,7 +204,7 @@ if($Check){Setup -Check;return}
 if($Configure){Setup -Configure;return}
 if(!(Test-Path $cfgPath) -and !(Get-ChildItem -LiteralPath $dir -Directory -Filter "Backup-*" -ErrorAction SilentlyContinue)){
  Title
- Say 'Первая установка · HTTP(S) CONNECT' Cyan
+ Say 'Первая установка · HTTP / HTTPS / SOCKS5' Cyan
  Say 'Пароль сохраняется через Windows DPAPI.'
  try{Setup}catch{Say $_.Exception.Message Yellow}
 }

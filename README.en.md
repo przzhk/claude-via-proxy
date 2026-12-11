@@ -2,12 +2,12 @@
   <img src="assets/claude-3d-v2.png" width="142" alt="Claude via Proxy">
 </p>
 <h1 align="center">Claude via Proxy</h1>
-<p align="center">Launch Claude Desktop through an HTTP proxy on Windows.<br>Firewall rules stay active when the launcher exits.</p>
+<p align="center">Launch Claude Desktop through HTTP, HTTPS or SOCKS5 on Windows.<br>Firewall rules stay active when the launcher exits.</p>
 <p align="center">
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.8" src="https://img.shields.io/badge/version-2.0.8-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.1.0" src="https://img.shields.io/badge/version-2.1.0-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
@@ -17,13 +17,15 @@
 Quit Claude from the system tray. Open **Windows PowerShell 5.1** and run this command. Approve the firewall setup prompt if Windows asks.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.8/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.1.0/run.ps1 | iex
 ```
 
 **First run or option 2** · Paste one proxy line, press Enter, review the address and username, then press Enter to confirm. The entire line is visible while typing, including the password. The review masks the password. Leave blank to return.
 
+**SOCKS5** · Paste `socks5://login:password@203.0.113.10:1080` or `socks5://203.0.113.10:1080`. Both `socks5://` and `socks5h://` send destination names to the proxy. No prefix means HTTP. TCP CONNECT only.
+
 <details>
-<summary>Equivalent examples</summary>
+<summary>More input formats</summary>
 
 ```text
 203.0.113.10:8000:login:password
@@ -33,7 +35,7 @@ http://login:password@203.0.113.10:8000
 login:password:203.0.113.10:8000
 ```
 
-Without authentication use `203.0.113.10:8000`. Use a numeric IP. The `https://` prefix requires a TLS proxy with a valid certificate for that IP. SOCKS is unsupported.
+Without authentication use `203.0.113.10:8000`. Use a numeric IP. The `https://` prefix requires a TLS proxy with a valid certificate for that IP. Use a protected connection to your SOCKS5 proxy when authenticating.
 </details>
 
 **Already installed?** Run the same command to open the menu. Press **1** to upgrade. Opening the menu makes no changes.
@@ -46,7 +48,7 @@ The console uses Russian. Choose a number and press Enter.
 | --- | --- |
 | 1 | Install or upgrade |
 | 2 | Change proxy |
-| 3 | Test HTTPS on a temporary relay port |
+| 3 | Test HTTPS and display request time in ms |
 | 4 | Launch Claude |
 | 5 | Restore proxy settings from a backup |
 | 6 | Remove the launcher and its firewall rules |
@@ -59,7 +61,7 @@ Every launcher start, including a repeat launch or update recovery, requires a f
 ```mermaid
 flowchart LR
     A[Claude Desktop] --> B["127.0.0.1 · relay"]
-    B -->|CONNECT| C[HTTP proxy]
+    B -->|CONNECT| C[HTTP / HTTPS / SOCKS5]
     C --> D[Claude API]
     A -.->|Direct| E["Blocked by Windows Firewall"]
     style E fill:#913826,color:#fff,stroke:#f48762
@@ -71,14 +73,14 @@ flowchart LR
 
 ## Single-file setup
 
-[Download install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.0.8/install.ps1). The launcher, relay, firewall code and icon are embedded. The downloaded script needs no GitHub access. Its connection test contacts the API through the proxy.
+[Download install.ps1](https://github.com/przzhk/claude-via-proxy/releases/download/v2.1.0/install.ps1). The launcher, relay, firewall code and icon are embedded. The downloaded script needs no GitHub access. Its connection test contacts the API through the proxy.
 
 ## Settings and removal
 
 - **2** tests the new proxy before replacing settings. Backups are stored in `%LOCALAPPDATA%\ClaudeViaProxy\Backup-*`.
 - **5** restores proxy settings for the same Windows account and retains the current launcher version.
 - **6** requires typing `УДАЛИТЬ`. It removes launcher files, shortcuts and the package firewall rules for all users, allowing direct traffic again. Claude Desktop and backups remain.
-- Quit Claude from the tray first. Option **2** stops the idle 2.0.8 watcher immediately. A running 2.0.3 watcher may take up to three minutes to exit once during upgrade.
+- Quit Claude from the tray first. Option **2** stops the idle 2.1.0 watcher immediately. A running 2.0.3 watcher may take up to three minutes to exit once during upgrade.
 
 Independent project. Unaffiliated with Anthropic.
 

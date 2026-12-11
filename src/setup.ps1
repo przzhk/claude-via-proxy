@@ -31,10 +31,9 @@ function Convert-ProxyLine([string]$Line){
  $value=$Line.Trim()
  if($value -match '^("|'')(.*)\1$'){$value=$Matches[2].Trim()}
  if(!$value -or $value -match '[\x00-\x08\x0a-\x1f\x7f]'){throw 'Вставьте одну строку прокси.'}
- $tls=$false
+ $scheme='http'
  if($value -match '^([a-z][a-z0-9+.-]*)://'){
-  if($Matches[1] -notin 'http','https'){throw 'Нужен HTTP или HTTPS прокси с поддержкой CONNECT.'}
-  $tls=$Matches[1] -eq 'https'
+  $scheme=Get-ProxyProtocol @{ProxyProtocol=$Matches[1]}
   $value=$value.Substring($Matches[0].Length)
  }
  $endpoint='(?<ip>(?:[0-9]{1,3}\.){3}[0-9]{1,3}|\[[0-9a-f:.]+\]):(?<port>[0-9]{1,5})'
@@ -54,9 +53,12 @@ function Convert-ProxyLine([string]$Line){
  $address=$rawIP -as [ipaddress]
  if(!$address -or ($address.AddressFamily -eq 'InterNetwork' -and $address.ToString() -ne $rawIP)){throw 'Проверьте IP-адрес.'}
  if($port -lt 1 -or $port -gt 65535){throw 'Порт должен быть от 1 до 65535.'}
+ if($scheme -eq 'socks5' -and ([Text.Encoding]::UTF8.GetByteCount($user) -gt 255 -or [Text.Encoding]::UTF8.GetByteCount($password) -gt 255)){
+  throw 'SOCKS5 допускает до 255 байт на логин и пароль по отдельности.'
+ }
  $encrypted=''
  if($user){$encrypted=ConvertFrom-SecureString (ConvertTo-SecureString $password -AsPlainText -Force)}
- return [pscustomobject]@{ProxyHost=$address.ToString();ProxyPort=$port;ProxyUser=$user;ProxyPass=$encrypted;ProxyTls=$tls;LocalPort=8899}
+ return [pscustomobject]@{ProxyHost=$address.ToString();ProxyPort=$port;ProxyUser=$user;ProxyPass=$encrypted;ProxyTls=($scheme -eq 'https');ProxyProtocol=$scheme;LocalPort=8899}
 }
 function Read-ProxyLine {
  Section 'Настройка прокси'
@@ -67,6 +69,9 @@ function Read-ProxyLine {
  Say '  логин:пароль@IP:порт'
  Say '  IP:порт@логин:пароль'
  Say '  http://логин:пароль@IP:порт'
+ Say '  https://логин:пароль@IP:порт'
+ Say '  socks5://логин:пароль@IP:порт'
+ Say '  socks5://IP:порт           без авторизации'
  Say '  IP:порт                    без авторизации'
  Say ''
  Say 'При вводе пароль виден.' Yellow
@@ -97,7 +102,7 @@ function Read-ProxyLine {
    Say $_.Exception.Message Yellow
    continue
   }finally{$line=$null}
-  $protocol=if($parsed.ProxyTls){'HTTPS'}else{'HTTP'}
+  $protocol=(Get-ProxyProtocol $parsed).ToUpperInvariant()
   Section 'Проверьте данные'
   Say "Адрес       $($parsed.ProxyHost)"
   Say "Порт        $($parsed.ProxyPort)"
