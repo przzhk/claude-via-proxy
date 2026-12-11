@@ -7,9 +7,6 @@
 param([switch]$Check,[switch]$Configure)
 $ErrorActionPreference='Stop'
 if($PSVersionTable.PSEdition -ne 'Desktop'){throw 'Используйте Windows PowerShell 5.1 (powershell.exe).'}
-if(!$Check -and !([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrator')){
- throw 'Откройте Windows PowerShell от имени администратора под тем же пользователем и запустите файл повторно.'
-}
 $dir=Join-Path $env:LOCALAPPDATA ClaudeViaProxy
 $pkg=Get-AppxPackage Claude | Where-Object PackageFamilyName -eq 'Claude_pzs8sxrjxfjjc' | Select-Object -First 1
 if(!$pkg){throw 'Сначала установите Claude Desktop (MSIX) для текущего пользователя.'}
@@ -199,6 +196,36 @@ foreach($f in (Get-ChildItem -LiteralPath $app.InstallLocation -Recurse -Filter 
 
 '@
 ).Replace('__END_LITERAL__',"'@")
+function Set-LauncherFirewall {
+ $required = @('CVP2-Guard-Family')
+ foreach($exe in Get-ChildItem -LiteralPath $pkg.InstallLocation -Recurse -Filter *.exe -File){
+  $required += "CVP2-Guard-$($pkg.Version)-$($exe.BaseName)"
+ }
+ $active = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CVP2-Guard-*' -ErrorAction SilentlyContinue |
+  Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Outbound' -and $_.Action -eq 'Block' -and $_.EnforcementStatus -contains 'Enforced' } |
+  Select-Object -ExpandProperty Name)
+ if(!@($required | Where-Object {$_ -notin $active}).Count){
+  Write-Host 'Правила уже активны. / Firewall rules already active.'
+  return
+ }
+ $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+ if($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){
+  & ([scriptblock]::Create($files['firewall.ps1']))
+  return
+ }
+ # Only the built-in firewall code goes to the elevated process. No credentials or temporary scripts.
+ Write-Host 'Подтвердите настройку брандмауэра в окне Windows. / Approve the Windows Firewall setup prompt.'
+ $code = "try {" + [Environment]::NewLine + $files['firewall.ps1'] + [Environment]::NewLine + '} catch { exit 42 }'
+ $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+ try {
+  $child = Start-Process -FilePath "$PSHOME\powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $encoded"
+ } catch {
+  throw 'Запрос прав отменён или недоступен. Установка остановлена. / Elevation cancelled or unavailable. Setup stopped.'
+ }
+ if($child.ExitCode -ne 0){throw 'Не удалось настроить брандмауэр. / Firewall setup failed.'}
+}
+
+
 function Read-Settings {
  $path=Join-Path $dir config.json
  if((Test-Path -LiteralPath $path) -and !$Configure){
@@ -244,7 +271,7 @@ try{
   [IO.File]::WriteAllText((Join-Path $stage $name),$files[$name],$encoding)
   if($name -like '*.ps1'){[void][scriptblock]::Create($files[$name])}
  }
- if(!$Check){& ([scriptblock]::Create($files['firewall.ps1']))}
+ if(!$Check){Set-LauncherFirewall}
  $result=& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$stage\launch.ps1" -Probe
  if($LASTEXITCODE -or $result -notcontains 'Proxy TLS OK'){
   $result|Write-Host

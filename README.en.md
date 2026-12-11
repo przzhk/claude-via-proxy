@@ -7,17 +7,17 @@
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.1" src="https://img.shields.io/badge/version-2.0.1-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.2" src="https://img.shields.io/badge/version-2.0.2-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
 
 ## Installation
 
-Quit Claude from the system tray. Open **Windows PowerShell as administrator** and run this command.
+Quit Claude from the system tray. Open **Windows PowerShell 5.1** and run this command. Approve the firewall setup prompt if Windows asks.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.2/run.ps1 | iex
 ```
 
 Enter the IP, port and username. Password input is hidden. Leave the username empty for an unauthenticated proxy. Upgrades reuse v1 settings. Open **Claude via Proxy** from the desktop or Start menu. Setup prompts are in Russian.

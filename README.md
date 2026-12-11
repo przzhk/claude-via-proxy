@@ -7,17 +7,17 @@
   <a href="README.md">Русский</a> &nbsp;·&nbsp; <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.1" src="https://img.shields.io/badge/version-2.0.1-e86736?style=flat-square"></a>
+  <a href="https://github.com/przzhk/claude-via-proxy/releases"><img alt="Version 2.0.2" src="https://img.shields.io/badge/version-2.0.2-e86736?style=flat-square"></a>
   <img alt="Windows MSIX" src="https://img.shields.io/badge/Windows-MSIX-1769aa?style=flat-square">
   <img alt="Windows PowerShell 5.1" src="https://img.shields.io/badge/PowerShell-5.1-303842?style=flat-square">
 </p>
 
 ## Установка
 
-Закройте Claude через меню в трее. Откройте **Windows PowerShell от имени администратора** и выполните команду.
+Закройте Claude через меню в трее. Откройте **Windows PowerShell 5.1** и выполните команду. Если Windows запросит разрешение на настройку брандмауэра, подтвердите его.
 
 ```powershell
-irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.1/run.ps1 | iex
+irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/v2.0.2/run.ps1 | iex
 ```
 
 При первой установке укажите IP, порт и логин. Пароль вводится скрыто. Если авторизация не нужна, оставьте логин пустым. При обновлении с v1 установщик читает существующие параметры. Откройте **Claude via Proxy** на рабочем столе или в меню «Пуск».
