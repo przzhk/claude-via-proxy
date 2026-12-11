@@ -1,5 +1,5 @@
 param([switch]$Probe,[switch]$CheckOnly,[switch]$Inspect,[int]$UpdatePort)
-$LauncherVersion='2.3.0'
+$LauncherVersion='2.3.1'
 $ErrorActionPreference='Stop'
 $AppDir=$PSScriptRoot
 # PROTOCOL_HELPER

@@ -34,7 +34,7 @@ function Assert-Country {
    elseif(!$expected){Msg 'Страна ещё не закреплена.' 'No country is pinned yet.'}
    else{Msg "Смена страны: $expected → $actual." "Country changed: $expected → $actual."}
   Note 'Network locked by country policy'
-  throw ($reason+[Environment]::NewLine+(Msg 'Сеть Claude заблокирована. Верните прежний прокси или выберите 9, затем откройте ярлык.' 'Claude network locked. Restore the previous proxy or use option 9, then open the shortcut.'))
+  throw ($reason+[Environment]::NewLine+(Msg 'Сеть Claude заблокирована. Верните прежний прокси или проверьте страну в пункте 3, затем откройте ярлык.' 'Claude network locked. Restore the previous proxy or check the country with option 3, then open the shortcut.'))
  }
  $bridge.Renew(50)
  $script:nextLocation=[datetime]::UtcNow.AddSeconds(30)

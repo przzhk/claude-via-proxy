@@ -24,7 +24,7 @@ function Section($caption) {
 }
 function Title {
  Write-Host ''
- Say '✳  Claude via Proxy                         2.3.0' Cyan
+ Say '✳  Claude via Proxy                         2.3.1' Cyan
  Bar
 }
 function Guard-State {
@@ -38,53 +38,80 @@ function Action-Line($number,$label,$color='Cyan'){
  Write-Host "  [$number]  " -NoNewline -ForegroundColor $color
  Write-Host $label
 }
-function Show-Menu {
+function Show-Home([bool]$installed){
  Title
- $v=Join-Path $dir version.txt
- if((Test-Path "$dir\launch.ps1") -and (Test-Path $cfgPath)){
-  $ver=if(Test-Path $v){[IO.File]::ReadAllText($v).Trim()}else{(Msg 'предыдущая версия' 'earlier version')}
-  Say (Msg "Лаунчер     установлен · $ver" "Launcher    installed · $ver") Green
-  try{
-   $saved=[IO.File]::ReadAllText($cfgPath)|ConvertFrom-Json
-   $kind=(Get-ProxyProtocol $saved).ToUpperInvariant()
-   $mode=if($saved.ProxyUser){(Msg 'с авторизацией' 'authenticated')}else{(Msg 'без авторизации' 'no authentication')}
-   Say (Msg "Прокси      $kind · $mode" "Proxy       $kind · $mode") Cyan
-  }catch{Say (Msg 'Прокси      проверьте настройки' 'Proxy       check settings') Yellow}
- }else{Say (Msg 'Лаунчер     не установлен' 'Launcher    not installed') Yellow}
- if(Guard-State){Say (Msg 'Блокировка  правило пакета активно' 'Firewall    package rule active') Green}
- else{Say (Msg 'Блокировка  не подтверждена' 'Firewall    unverified') Yellow}
- Say "HTTPS       $($health.Result)" $health.Color
- if(Test-Path $pinFile){
-  $pin=[IO.File]::ReadAllText($pinFile).Trim()
-  Say (Msg "Страна      $pin · контроль каждые 30 с" "Country     $pin · check every 30 s") Cyan
- }else{Say (Msg 'Страна      не закреплена' 'Country     not pinned') Yellow}
- if(Test-Path $offFile){Say (Msg 'Обновления  отключены' 'Updates     disabled') Yellow}
- elseif(!(Test-Path $v) -or ($ver -as [version]) -lt [version]'2.3.0'){Say (Msg 'Обновления  доступны после установки [1]' 'Updates     available after setup [1]') DarkGray}
- else{
-  Say (Msg 'Обновления  автоматически · раз в сутки' 'Updates     automatic · once daily') Cyan
-  $stamp=Join-Path $dir update-check.txt
-  if(Test-Path $stamp){
-   $when=(Get-Item $stamp).LastWriteTime.ToString('dd.MM HH:mm')
-   switch([IO.File]::ReadAllText($stamp)){
-    'current'{Say (Msg "GitHub      проверено · $when" "GitHub      checked · $when") DarkGray}
-    'updated'{Say (Msg "GitHub      обновлено · $when" "GitHub      updated · $when") Green}
-    'pending'{Say (Msg "GitHub      нет результата · $when" "GitHub      no result · $when") DarkGray}
-   }
+ if($installed){
+  Action-Line 1 (Msg 'Запустить Claude      ↵ Enter' 'Launch Claude         ↵ Enter') Green
+  Action-Line 2 (Msg 'Сменить прокси' 'Change proxy')
+  Action-Line 3 (Msg 'Проверить связь, IP и страну' 'Check connection, IP and country')
+  Write-Host ''
+  Action-Line 4 (Msg 'Настройки и обслуживание' 'Settings and maintenance') Gray
+ }else{
+  Action-Line 1 (Msg 'Установить Claude via Proxy' 'Install Claude via Proxy') Green
+  if(Get-ChildItem -LiteralPath $dir -Directory -Filter 'Backup-*' -ErrorAction SilentlyContinue){
+   Action-Line 5 (Msg 'Восстановить из копии' 'Restore a backup')
   }
  }
+ Action-Line 0 (Msg 'Выход' 'Exit') Gray
+ if($installed){
+  Bar
+  try{
+   $kind=(Get-ProxyProtocol ([IO.File]::ReadAllText($cfgPath)|ConvertFrom-Json)).ToUpperInvariant()
+   $pin=if(Test-Path $pinFile){[IO.File]::ReadAllText($pinFile).Trim()}
+   if($pin -cmatch '^[A-Z]{2}$'){
+    Say (Msg "$kind   ·   Закреплена страна $pin" "$kind   ·   Pinned country $pin")
+   }else{Say (Msg 'Страна не задана. Выберите [3].' 'No country set. Choose [3].') Yellow}
+  }catch{Say (Msg 'Проверьте настройки прокси [2].' 'Check proxy settings [2].') Yellow}
+  if($health.Color -ne 'DarkGray'){Say "HTTPS  ·   $($health.Result)" $health.Color}
+ }
  Bar
- Action-Line 1 (Msg 'Установить или обновить' 'Install or upgrade') Cyan
- Action-Line 2 (Msg 'Изменить прокси' 'Change proxy')
- Action-Line 3 (Msg 'Проверить HTTPS, внешний IP и страну' 'Check HTTPS, exit IP and country')
- Action-Line 4 (Msg 'Запустить Claude' 'Launch Claude') Cyan
- Action-Line 5 (Msg 'Восстановить настройки из копии' 'Restore settings from backup')
- Action-Line 6 (Msg 'Удалить Claude via Proxy' 'Remove Claude via Proxy') Yellow
- Action-Line 7 (Msg 'Настроить автообновление' 'Configure auto-update')
- Action-Line 8 'Язык / Language    RU · EN'
- Action-Line 9 (Msg 'Подтвердить страну прокси' 'Approve proxy country')
- Bar
- Action-Line 0 (Msg 'Выход' 'Exit')
+ Action-Line 8 (Msg 'Switch to English' 'Переключить на русский') Gray
 }
+function Show-Settings {
+ Section (Msg 'Настройки и обслуживание' 'Settings and maintenance')
+ $v=Join-Path $dir version.txt
+ $ver=if(Test-Path $v){[IO.File]::ReadAllText($v).Trim()}else{'—'}
+ $auto=if(Test-Path $offFile){Msg 'выкл.' 'off'}else{Msg 'вкл.' 'on'}
+ Say (Msg "Установлено   $ver" "Installed     $ver")
+ if(Guard-State){Say (Msg 'Брандмауэр    правило активно' 'Firewall      rule active') Green}
+ else{Say (Msg 'Брандмауэр    проверьте правила' 'Firewall      check rules') Yellow}
+ $stamp=Join-Path $dir update-check.txt
+ if(Test-Path $stamp){
+  $when=(Get-Item $stamp).LastWriteTime.ToString('dd.MM HH:mm')
+  Say (Msg "Обновления    запрос $when" "Updates       checked $when") Gray
+ }
+ Bar
+ Action-Line 1 (Msg 'Обновить или переустановить' 'Update or reinstall')
+ Action-Line 2 (Msg "Автообновление · $auto" "Auto-update · $auto")
+ Action-Line 3 (Msg 'Восстановить настройки из копии' 'Restore settings from backup')
+ Write-Host ''
+ Action-Line 4 (Msg 'Удалить Claude via Proxy' 'Uninstall Claude via Proxy') Yellow
+ Bar
+ Action-Line 0 (Msg 'Назад' 'Back') Gray
+}
+function Switch-Language {
+ $uiLanguage=if($uiLanguage -eq 'ru'){'en'}else{'ru'}
+ $null=[IO.Directory]::CreateDirectory($dir)
+ [IO.File]::WriteAllText("$dir\language.txt",$uiLanguage)
+ $health.Result=Msg 'не проверено' 'not tested'
+ $health.Color='DarkGray'
+ return $uiLanguage
+}
+function Switch-Updates {
+ if(Test-Path $offFile){
+  if(Confirm-Change (Msg 'Включить автообновление?' 'Enable automatic updates?')){Remove-Item -LiteralPath $offFile}
+ }elseif(Confirm-Change (Msg 'Отключить автообновление?' 'Disable automatic updates?')){
+  [IO.File]::WriteAllText($offFile,'off')
+ }
+}
+function Start-FromMenu {
+ if(!(Test-Path $links[0])){throw (Msg 'Нет ярлыка. Выберите [4] → [1].' 'Shortcut missing. Choose [4] → [1].')}
+ if(!(Guard-State)){throw (Msg 'Проверьте защиту через [4] → [1].' 'Check protection via [4] → [1].')}
+ Start-Process -FilePath $links[0] -WindowStyle Hidden
+ Say (Msg 'Команда запуска отправлена.' 'Launch requested.') Cyan
+}
+
+
 function Confirm-Change($question){
  return (Read-Host (Msg "  $question [д/N]" "  $question [y/N]")) -match '^(д|да|y|yes)$'
 }
@@ -147,14 +174,14 @@ function Write-Links {
   $link.WorkingDirectory=$dir
   $link.WindowStyle=7
   $link.IconLocation="$dir\proxy.ico,0"
-  $link.Description='Claude via Proxy 2.3.0'
+  $link.Description='Claude via Proxy 2.3.1'
   $link.Save()
  }
 }
-function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$Approve){
+function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$ReviewCountry){
  if(!$pkg){throw (Msg 'Установите Claude Desktop MSIX для текущего пользователя.' 'Install Claude Desktop MSIX for this user.')}
  if(!(Get-Command New-NetFirewallRule).Parameters.ContainsKey('PackageFamilyName')){throw (Msg 'Windows не поддерживает правила для семейства пакета.' 'Windows does not support package family rules.')}
- if(!$Check -or $Approve){Require-Idle -ChangingProxy:($Configure -or $Approve)}
+ if(!$Check){Require-Idle -ChangingProxy:($Configure -or $ReviewCountry)}
  if($Check -and !(Test-Path $cfgPath)){throw (Msg 'Сначала настройте прокси в пункте 1.' 'Configure a proxy with option 1 first.')}
  $settings=Read-Settings
  if(!$settings){return}
@@ -191,11 +218,21 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$Approve
   if($mismatch){
    Say (Msg "Страна изменилась: $pinned → $cc" "Country changed: $pinned → $cc") Yellow
   }
-  if($Approve -or (!$Check -and $mismatch)){
-   if((Read-Host (Msg "Для смены страны введите $cc" "Type $cc to approve this country")) -ne $cc){return}
-   Require-Idle -ChangingProxy
-   if($Approve){[IO.File]::WriteAllText($pinFile,$cc);return}
+  if($ReviewCountry -and $pinned -ceq $cc){
+   Say (Msg "Страна совпадает · $cc" "Country matches · $cc") Green
   }
+  if(($ReviewCountry -and (!$pinned -or $mismatch)) -or (!$Check -and $mismatch)){
+   Say (Msg "Новая страна прокси · $cc" "New proxy country · $cc") Yellow
+   Say (Msg 'Если вы не меняли страну, нажмите Enter.' 'If you did not change countries, press Enter.')
+   Say (Msg 'Сохранённая страна останется прежней.' 'Your saved country will stay unchanged.')
+   if((Read-Host (Msg "Чтобы разрешить $cc, введите $cc" "To allow $cc, type $cc")) -ne $cc){return}
+   Require-Idle -ChangingProxy
+   if($ReviewCountry){
+    [IO.File]::WriteAllText($pinFile,$cc)
+    Say (Msg "Страна закреплена · $cc" "Country pinned · $cc") Green
+   }
+  }
+
   if($Check){
    Section (Msg 'Выход через прокси' 'Proxy exit')
    $ip=($result -match '^ExitIP=' | Select-Object -First 1) -replace '^ExitIP=',''
@@ -208,7 +245,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$Approve
    return
   }
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
-  [IO.File]::WriteAllText("$stage\version.txt",'2.3.0')
+  [IO.File]::WriteAllText("$stage\version.txt",'2.3.1')
   $null=[IO.Directory]::CreateDirectory($dir)
   if($Configure){Require-Idle -ChangingProxy}
   Section (Msg 'Сохранение настроек' 'Saving settings')
@@ -220,7 +257,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$Approve
   foreach($name in $old){if(Test-Path "$dir\$name"){Remove-Item -LiteralPath "$dir\$name"}}
   Say (Msg 'Настройки сохранены.' 'Settings saved.') Green
   Say ''
-  Say (Msg 'Запуск Claude — пункт [4] или ярлык.' 'Launch Claude via [4] or the shortcut.') Cyan
+  Say (Msg 'Запуск Claude — Enter в главном меню или ярлык.' 'Press Enter on the home screen or use the shortcut.') Cyan
   Bar
  }finally{
   foreach($name in $payload+@('relay.log','language.txt','country.txt')){
@@ -255,50 +292,43 @@ function Remove-Launcher {
 }
 if($Check){Setup -Check;return}
 if($Configure){Setup -Configure;return}
-if(!(Test-Path $cfgPath) -and !(Get-ChildItem -LiteralPath $dir -Directory -Filter "Backup-*" -ErrorAction SilentlyContinue)){
- Title
- Say (Msg 'Первая установка · HTTP / HTTPS / SOCKS5' 'First setup · HTTP / HTTPS / SOCKS5') Cyan
- Say (Msg 'Пароль сохраняется через Windows DPAPI.' 'Windows DPAPI protects the saved password.')
- try{Setup}catch{Say $_.Exception.Message Yellow}
-}
+$settingsPage=$false
 while($true){
- Show-Menu
+ $installed=(Test-Path "$dir\launch.ps1") -and (Test-Path $cfgPath)
+ if(!$installed){$settingsPage=$false}
+ if($settingsPage){Show-Settings}else{Show-Home $installed}
  Write-Host ''
- $choice=Read-Host (Msg '  Действие' '  Action')
- if($null -eq $choice -or $choice -eq '0'){return}
+ $choice=Read-Host (Msg '  Выбор' '  Choice')
+ if($null -eq $choice){return}
+ $choice=$choice.Trim()
  try{
+  if($settingsPage){
+   if($choice -eq '' -or $choice -eq '0'){$settingsPage=$false;continue}
+   switch($choice){
+    '1'{Setup}
+    '2'{Switch-Updates}
+    '3'{$backupConfig=Choose-Backup;if($backupConfig){Setup -RestoreConfig $backupConfig}}
+    '4'{Remove-Launcher}
+    default{Say (Msg 'Выберите пункт от 0 до 4.' 'Choose 0 to 4.') Yellow}
+   }
+   continue
+  }
+  if($choice -eq '0'){return}
+  if($choice -eq '8'){$uiLanguage=Switch-Language;continue}
+  if(!$installed){
+   if($choice -eq '1'){Setup}
+   elseif($choice -eq '5'){$backupConfig=Choose-Backup;if($backupConfig){Setup -RestoreConfig $backupConfig}}
+   else{Say (Msg 'Выберите [1] для установки.' 'Choose [1] to install.') Yellow}
+   continue
+  }
   switch($choice){
-   '1'{Setup}
+   ''{Start-FromMenu}
+   '1'{Start-FromMenu}
    '2'{Setup -Configure}
-   '3'{Setup -Check}
-   '4'{
-    if(!(Test-Path $links[0])){throw (Msg 'Сначала установите лаунчер через пункт 1.' 'Install the launcher with option 1 first.')}
-    if(!(Guard-State)){throw (Msg 'Правило не подтверждено. Выберите 1.' 'Rule unverified. Choose 1.')}
-    Start-Process -FilePath $links[0] -WindowStyle Hidden
-    Say (Msg 'Команда запуска отправлена.' 'Launch requested.') Cyan
-   }
-   '5'{$backupConfig=Choose-Backup;if($backupConfig){Setup -RestoreConfig $backupConfig}}
-   '6'{Remove-Launcher}
-   '7'{
-    if(!(Test-Path "$dir\launch.ps1")){throw (Msg 'Сначала установите лаунчер через пункт 1.' 'Install the launcher with option 1 first.')}
-    Section (Msg 'Автообновление лаунчера' 'Automatic updates')
-    Say (Msg 'Стабильные версии GitHub · через прокси' 'Stable GitHub releases through your proxy')
-    Say (Msg 'Новая версия работает со следующего запуска.' 'Updates apply on the next launcher start.')
-    if(Test-Path $offFile){
-     if(Confirm-Change (Msg 'Включить автообновление?' 'Enable automatic updates?')){Remove-Item -LiteralPath $offFile}
-    }elseif(Confirm-Change (Msg 'Отключить автообновление?' 'Disable automatic updates?')){
-     [IO.File]::WriteAllText($offFile,'off')
-    }
-   }
-   '8'{
-    $uiLanguage=if($uiLanguage -eq 'ru'){'en'}else{'ru'}
-    $null=[IO.Directory]::CreateDirectory($dir)
-    [IO.File]::WriteAllText("$dir\language.txt",$uiLanguage)
-    $health.Result=Msg 'не проверено' 'not tested'
-    $health.Color='DarkGray'
-   }
-   '9'{Setup -Check -Approve}
-   default{Say (Msg 'Выберите номер от 0 до 9.' 'Select 0 to 9.') Yellow}
+   '3'{Setup -Check -ReviewCountry}
+   '4'{$settingsPage=$true}
+   '9'{Setup -Check -ReviewCountry}
+   default{Say (Msg 'Выберите номер из меню.' 'Choose a number shown in the menu.') Yellow}
   }
  }catch{Say $_.Exception.Message Yellow}
 }
