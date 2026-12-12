@@ -38,6 +38,7 @@ try{
  if(($calls -join ',') -ne 'install,launch,launch,change,check,install'){throw "routing: $calls"}
  if($output -notmatch 'Uninstall' -or $output -notmatch 'Switch to English' -or $output -match '\[9\]'){throw 'navigation'}
  function Require-Idle {}
+ $menu=[IO.File]::ReadAllText("$root\src\installation.ps1")
  $a=$menu.IndexOf('  $mismatch=$pinned')
  $b=$menu.IndexOf('  if($Check){',$a)
  $review=[scriptblock]::Create($menu.Substring($a,$b-$a))

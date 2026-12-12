@@ -3,3 +3,6 @@
 *.ico binary
 *.png binary
 install.ps1 text eol=lf linguist-generated=true
+*.sh text eol=lf
+*.go text eol=lf
+*.in text eol=lf

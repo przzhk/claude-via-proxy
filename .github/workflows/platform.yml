@@ -1,7 +1,5 @@
 name: Desktop platform tests
 on:
-  push:
-    branches: [main, release/v3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,13 +13,14 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Check platform and Anthropic download endpoints
+      - name: Build and test native relay
+        working-directory: macos
         run: |
-          sw_vers
+          bash -n ../mac-desktop.sh
           go version
-          for ext in pkg dmg; do
-            curl --silent --show-error --proto '=https' --max-time 25 --max-filesize 4096 -o /dev/null -w "$ext %{http_code} %{redirect_url}\n" "https://claude.ai/api/desktop/darwin/universal/$ext/latest/redirect" | cut -d '?' -f 1 || true
-          done
+          go vet ./...
+          go test -race ./...
+          go build -trimpath -o "$RUNNER_TEMP/ClaudeViaProxy" .
   windows:
     runs-on: windows-2022
     timeout-minutes: 10
@@ -36,3 +35,4 @@ jobs:
           }
           python tests/socks5.py
 
+          python tests/http_tunnel.py

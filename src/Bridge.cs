@@ -100,15 +100,23 @@ namespace ViaProxy {
                 Serve(client);
             } catch { if (client != null) client.Close(); }
         }
-        // Do not buffer beyond the header boundary: the next bytes can be TLS.
-        static string FirstLine(Stream stream) {
-            var buf = new byte[16384];
-            for (int n=0;n<buf.Length;n++) {
-                int c=stream.ReadByte();
-                if (c<0) break;
-                buf[n]=(byte)c;
-                if (n>=3 && c==10 && buf[n-1]==13 && buf[n-2]==10 && buf[n-3]==13)
-                    return Encoding.ASCII.GetString(buf,0,n+1).Split('\r')[0];
+        // Parse headers in blocks. A TCP read may include the first TLS record.
+        static string FirstLine(Stream stream, out ArraySegment<byte> tail) {
+            byte[] buf=new byte[2048];
+            int used=0, first=-1;
+            while(used<16384) {
+                if(used==buf.Length) Array.Resize(ref buf,buf.Length*2);
+                int count=stream.Read(buf,used,buf.Length-used);
+                if(count==0) break;
+                int end=used+count;
+                for(int i=used;i<end;i++) {
+                    if(first<0 && buf[i]==13) first=i;
+                    if(i>=3 && buf[i]==10 && buf[i-1]==13 && buf[i-2]==10 && buf[i-3]==13) {
+                        tail=new ArraySegment<byte>(buf,i+1,end-i-1);
+                        return Encoding.ASCII.GetString(buf,0,first);
+                    }
+                }
+                used=end;
             }
             throw new InvalidDataException();
         }
@@ -178,7 +186,8 @@ namespace ViaProxy {
             ReadExact(s,size+2);
             LastStatus=200;
         }
-        Stream OpenTunnel(Stream remote,string authority,int separator,int port) {
+        Stream OpenTunnel(Stream remote,string authority,int separator,int port,out ArraySegment<byte> tail) {
+            tail=default(ArraySegment<byte>);
             if(protocol=="socks5") {
                 OpenSocks(remote,authority.Substring(0,separator).Trim('[',']'),port);
                 return remote;
@@ -191,7 +200,7 @@ namespace ViaProxy {
             Send(remote,"CONNECT "+authority+" HTTP/1.1\r\nHost: "+authority+"\r\n");
             if(credentials!=null) remote.Write(credentials,0,credentials.Length);
             Send(remote,"\r\n");
-            string[] response=FirstLine(remote).Split(' ');
+            string[] response=FirstLine(remote,out tail).Split(' ');
             int status=int.Parse(response[1]);
             LastStatus=status;
             if(status<200 || status>=300) throw new IOException();
@@ -204,7 +213,8 @@ namespace ViaProxy {
                 if(!Track(client)) return;
                 client.ReceiveTimeout=10000;
                 NetworkStream local=client.GetStream();
-                string[] request=FirstLine(local).Split(' ');
+                ArraySegment<byte> requestTail, responseTail;
+                string[] request=FirstLine(local,out requestTail).Split(' ');
                 if(request.Length!=3 || request[0]!="CONNECT") {
                     Send(local,"HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n");
                     return;
@@ -223,11 +233,13 @@ namespace ViaProxy {
                     if(await Task.WhenAny(dial,Task.Delay(9000))!=dial) throw new TimeoutException();
                     await dial;
                     upstream.ReceiveTimeout=10000;
-                    Stream remote=OpenTunnel(upstream.GetStream(),authority,separator,port);
+                    Stream remote=OpenTunnel(upstream.GetStream(),authority,separator,port,out responseTail);
                     client.ReceiveTimeout=upstream.ReceiveTimeout=0;
                     Send(local,"HTTP/1.1 200 Connection Established\r\n\r\n");
                     opened=true;
                     Interlocked.Increment(ref Tunnels);
+                    if(responseTail.Count!=0) local.Write(responseTail.Array,responseTail.Offset,responseTail.Count);
+                    if(requestTail.Count!=0) remote.Write(requestTail.Array,requestTail.Offset,requestTail.Count);
                     var outbound=local.CopyToAsync(remote);
                     var inbound=remote.CopyToAsync(local);
                     await Task.WhenAny(outbound,inbound);

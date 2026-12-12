@@ -1,5 +1,5 @@
 param([switch]$Probe,[switch]$CheckOnly,[switch]$Inspect,[int]$UpdatePort)
-$LauncherVersion='2.3.1'
+$LauncherVersion='__VERSION__'
 $ErrorActionPreference='Stop'
 $AppDir=$PSScriptRoot
 # PROTOCOL_HELPER
@@ -43,7 +43,10 @@ if($UpdatePort){
  try{Invoke-LauncherUpdate $UpdatePort}catch{Note 'Update skipped. Current launcher retained.'}
  return
 }
-$DesktopRoot=Join-Path (Split-Path (Get-ClaudeMsix).Root) 'Claude_'
+if(!$Probe -and !$CheckOnly){
+ $script:initialPackage=Get-ClaudeMsix
+ $DesktopRoot=Join-Path (Split-Path $script:initialPackage.Root) 'Claude_'
+}
 $cfg=[IO.File]::ReadAllText((Join-Path $AppDir config.json))|ConvertFrom-Json
 Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('BRIDGE_BASE64'))) -Language CSharp
 
@@ -96,13 +99,19 @@ function Assert-Relay {
 function Start-Protected {
  Assert-Guard
  Assert-Country
- $pkg=Get-ClaudeMsix
+ $pkg=if($script:initialPackage){$script:initialPackage}else{Get-ClaudeMsix}
+ $script:initialPackage=$null
  if(!$pkg -or $pkg.Aumid -notlike 'Claude_pzs8sxrjxfjjc!*'){throw (Msg 'Неизвестная версия Claude Desktop' 'Unknown Claude Desktop version')}
  Assert-Relay
  if($bridge.Closed -or [datetime]::UtcNow -ge $script:nextLocation){Assert-Country}
  $id=[ViaProxy.Bridge]::Launch($pkg.Aumid,($flags -join ' '))
  Note "Запуск с прокси PID $id"
- Start-Sleep 3; if(!@(Get-DesktopProcesses).Count){throw (Msg "Claude завершился сразу после запуска. Проверьте совместимость параметров." "Claude exited immediately. Verify launch options.")}
+ # Wait only until the new process is visible, with a bounded startup grace period.
+ for($attempt=0;$attempt -lt 12;$attempt++){
+  Start-Sleep -Milliseconds 250
+  if(@(Get-DesktopProcesses).Count){break}
+ }
+ if(!@(Get-DesktopProcesses).Count){throw (Msg "Claude завершился сразу после запуска. Проверьте совместимость параметров." "Claude exited immediately. Verify launch options.")}
  try{Start-UpdateCheck $port}catch{Note 'Update check unavailable.'}
 }
 function Get-Main {

@@ -4,16 +4,18 @@ import hashlib
 import pathlib
 
 root = pathlib.Path(__file__).resolve().parent
+version = (root / "VERSION").read_text().strip()
+
 def source(name):
-    return (root / "src" / name).read_text(encoding="utf-8-sig")
+    return (root / "src" / name).read_text(encoding="utf-8-sig").replace("__VERSION__", version)
 
 def build():
-    pieces = ["""# Claude via Proxy 2.3.1 | Windows PowerShell 5.1
+    pieces = ["""# Claude via Proxy __VERSION__ | Windows PowerShell 5.1
 [CmdletBinding()]
-param([switch]$Check,[switch]$Configure)
+param([switch]$Check,[switch]$Configure,[switch]$DownloadDesktop)
 $ErrorActionPreference='Stop'
 if($PSVersionTable.PSEdition -ne 'Desktop'){throw 'Откройте Windows PowerShell 5.1 (powershell.exe).'}
-$files=@{}"""]
+$files=@{}""".replace("__VERSION__", version)]
     pieces.append(source("protocol.ps1"))
     pieces.append(source("ui.ps1"))
     for name in ["launch.ps1", "firewall.ps1"]:
@@ -26,7 +28,7 @@ $files=@{}"""]
         assert "\n'@" not in text
         pieces.append("$files['" + name + "']=@'\n" + text + "\n'@")
     icon = (root / "assets/claude-via-proxy.ico").read_bytes()
-    pieces.extend([source("setup.ps1"), "$icon64=@'\n"+base64.encodebytes(icon).decode()+"'@",source("menu.ps1")])
+    pieces.extend([source("desktop.ps1"), source("setup.ps1"), source("installation.ps1"), "$icon64=@'\n"+base64.encodebytes(icon).decode()+"'@",source("menu.ps1")])
     data = ("\n".join(pieces)+"\n").encode("utf-8-sig")
     (root / "install.ps1").write_bytes(data)
     loader = source("loader.txt").replace("SHA256_HERE", hashlib.sha256(data).hexdigest().upper())
@@ -34,4 +36,3 @@ $files=@{}"""]
 
 if __name__ == "__main__":
     build()
-
