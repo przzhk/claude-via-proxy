@@ -1,0 +1,38 @@
+name: Desktop platform tests
+on:
+  push:
+    branches: [main, release/v3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check platform and Anthropic download endpoints
+        run: |
+          sw_vers
+          go version
+          for ext in pkg dmg; do
+            curl --silent --show-error --proto '=https' --max-time 25 --max-filesize 4096 -o /dev/null -w "$ext %{http_code} %{redirect_url}\n" "https://claude.ai/api/desktop/darwin/universal/$ext/latest/redirect" | cut -d '?' -f 1 || true
+          done
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Verify PowerShell 5.1 and loopback relay
+        shell: powershell
+        run: |
+          foreach($test in Get-ChildItem tests -Filter *.ps1){
+            powershell.exe -NoProfile -File $test.FullName
+            if($LASTEXITCODE){ throw $test.Name }
+          }
+          python tests/socks5.py
+
