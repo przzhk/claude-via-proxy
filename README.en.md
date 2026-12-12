@@ -26,10 +26,6 @@ irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/run.ps1 | iex
 curl -fsSL https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/mac-desktop.sh | bash
 ```
 
-**[5] Download Claude Desktop** fetches the latest version for your platform from Anthropic into Downloads. Installation is manual.
-
-> **macOS beta.** Not tested on macOS hardware. No OS-level direct traffic block. The launcher is not notarized by Apple. [Mac setup and limits](macos/README.md#english)
-
 ## Windows connection path
 
 ![Claude Desktop → local relay → your proxy → Claude services. Windows Firewall blocks direct access. The launcher checks the country via Cloudflare and updates via GitHub.](assets/network-en.png)

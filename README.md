@@ -26,10 +26,6 @@ irm https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/run.ps1 | iex
 curl -fsSL https://raw.githubusercontent.com/przzhk/claude-via-proxy/main/mac-desktop.sh | bash
 ```
 
-**[5] Скачать Claude Desktop** — последняя версия с сервера Anthropic для вашей системы. Установщик сохраняется в «Загрузки» и не запускается автоматически.
-
-> **macOS · Бета.** На реальном Mac не проверено. Нет системной блокировки прямого трафика. Лаунчер не нотариально заверен Apple. [Особенности Mac и установка](macos/README.md)
-
 ## Маршрут соединения в Windows
 
 ![Claude Desktop → локальный релей → ваш прокси → сервисы Claude. Брандмауэр блокирует прямой выход. Лаунчер проверяет страну через Cloudflare и обновления через GitHub.](assets/network-ru.png)
