@@ -1,4 +1,4 @@
-# Exercise the menu with synthetic paths and no network, launcher or firewall actions.
+﻿# Exercise the menu with synthetic paths and no network, launcher or firewall actions.
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $menu=[IO.File]::ReadAllText("$root\src\menu.ps1")
@@ -17,6 +17,9 @@ $end=$menu.IndexOf('function Confirm-Change')
 . ([scriptblock]::Create($menu.Substring($start,$end-$start)))
 $loop=[scriptblock]::Create($menu.Substring($menu.IndexOf('$settingsPage=$false')))
 function Guard-State {return $true}
+function Set-AtomicBytes($path,$bytes){[IO.File]::WriteAllBytes($path,$bytes)}
+function Manage-Profiles {$calls.Add('change')}
+function Show-Diagnostics {$calls.Add('check')}
 function Start-FromMenu {$calls.Add('launch')}
 function Setup([switch]$Check,[switch]$Configure,[switch]$ReviewCountry){
  if($Check -and $ReviewCountry){$calls.Add('check')}

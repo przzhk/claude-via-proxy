@@ -30,6 +30,22 @@ namespace ViaProxy {
         readonly byte[] credentials;
         readonly TcpListener listener;
         readonly SemaphoreSlim slots = new SemaphoreSlim(96);
+        readonly System.Collections.Generic.Stack<byte[]> buffers=new System.Collections.Generic.Stack<byte[]>();
+        const int Chunk=32768, Retained=16;
+        async Task Forward(Stream source,Stream sink) {
+            byte[] data;
+            lock(buffers) data=buffers.Count>0 ? buffers.Pop() : new byte[Chunk];
+            try {
+                for(;;) {
+                    int count=await source.ReadAsync(data,0,data.Length).ConfigureAwait(false);
+                    if(count==0)return;
+                    await sink.WriteAsync(data,0,count).ConfigureAwait(false);
+                }
+            } finally {
+                Array.Clear(data,0,data.Length);
+                lock(buffers) if(buffers.Count<Retained) buffers.Push(data);
+            }
+        }
         readonly object gate = new object();
         readonly System.Collections.Generic.HashSet<TcpClient> sockets =
             new System.Collections.Generic.HashSet<TcpClient>();
@@ -39,9 +55,20 @@ namespace ViaProxy {
         volatile bool closed;
         public bool Closed {get {return closed;}}
         public int Tunnels;
+        public int Rejected;
         public volatile int LastStatus;
         public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
-        public Bridge(string ip,int port,string user,string password,int local,string scheme,bool guarded) {
+        readonly Func<IPEndPoint,int,bool> permitted;
+        readonly string internalHeader;
+        public Bridge(string ip,int port,string user,string password,int local,string scheme,bool guarded)
+            : this(ip,port,user,password,local,scheme,guarded,null,null) {}
+        public Bridge(string ip,int port,string user,string password,int local,string scheme,bool guarded,
+                      Func<IPEndPoint,int,bool> validate,string token) {
+            permitted=validate;
+            if(validate!=null){
+                if(String.IsNullOrEmpty(token))throw new ArgumentException("Missing session token");
+                internalHeader="\r\nX-CVP-Session: "+token+"\r\n";
+            }
             protocol=scheme.ToLowerInvariant();
             if(protocol!="http" && protocol!="https" && protocol!="socks5")
                 throw new ArgumentException("Unsupported proxy protocol");
@@ -101,7 +128,7 @@ namespace ViaProxy {
             } catch { if (client != null) client.Close(); }
         }
         // Parse headers in blocks. A TCP read may include the first TLS record.
-        static string FirstLine(Stream stream, out ArraySegment<byte> tail) {
+        static string FirstLine(Stream stream, out ArraySegment<byte> tail, string required = null) {
             byte[] buf=new byte[2048];
             int used=0, first=-1;
             while(used<16384) {
@@ -113,6 +140,8 @@ namespace ViaProxy {
                     if(first<0 && buf[i]==13) first=i;
                     if(i>=3 && buf[i]==10 && buf[i-1]==13 && buf[i-2]==10 && buf[i-3]==13) {
                         tail=new ArraySegment<byte>(buf,i+1,end-i-1);
+                        if(required!=null && Encoding.ASCII.GetString(buf,0,i+1).IndexOf(required,StringComparison.Ordinal)<0)
+                            throw new UnauthorizedAccessException();
                         return Encoding.ASCII.GetString(buf,0,first);
                     }
                 }
@@ -214,12 +243,15 @@ namespace ViaProxy {
                 client.ReceiveTimeout=10000;
                 NetworkStream local=client.GetStream();
                 ArraySegment<byte> requestTail, responseTail;
-                string[] request=FirstLine(local,out requestTail).Split(' ');
+                bool internalOnly=permitted!=null && !permitted((IPEndPoint)client.Client.RemoteEndPoint,Port);
+                string[] request=FirstLine(local,out requestTail,internalOnly?internalHeader:null).Split(' ');
                 if(request.Length!=3 || request[0]!="CONNECT") {
                     Send(local,"HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n");
                     return;
                 }
                 string authority=request[1];
+                if(internalOnly && authority!="www.cloudflare.com:443" && authority!="api.anthropic.com:443" &&
+                   authority!="api.github.com:443" && authority!="raw.githubusercontent.com:443")return;
                 if(!verified && authority!="www.cloudflare.com:443") return;
                 if(!System.Text.RegularExpressions.Regex.IsMatch(authority,
                     @"\A(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}\z")) return;
@@ -240,13 +272,16 @@ namespace ViaProxy {
                     Interlocked.Increment(ref Tunnels);
                     if(responseTail.Count!=0) local.Write(responseTail.Array,responseTail.Offset,responseTail.Count);
                     if(requestTail.Count!=0) remote.Write(requestTail.Array,requestTail.Offset,requestTail.Count);
-                    var outbound=local.CopyToAsync(remote);
-                    var inbound=remote.CopyToAsync(local);
+                    var outbound=Forward(local,remote);
+                    var inbound=Forward(remote,local);
                     await Task.WhenAny(outbound,inbound);
                     upstream.Close();
                     client.Close();
                     await Task.WhenAll(outbound,inbound);
                 }
+            } catch (UnauthorizedAccessException) {
+                Interlocked.Increment(ref Rejected);
+                try { Send(client.GetStream(),"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); } catch {}
             } catch (Exception error) {
                 if (!opened && LastStatus == 0) {
                     if (error is System.Security.Authentication.AuthenticationException) LastStatus=-1;

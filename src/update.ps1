@@ -5,7 +5,7 @@ function Request-ThroughRelay([int]$RelayPort,[string]$Url,[string]$OutputFile){
   '--proxy',"http://127.0.0.1:$RelayPort",'--user-agent','Claude-via-Proxy',
   '--max-time','10','--max-filesize','2097152')
  if($OutputFile){$opts+=@('--output',$OutputFile)}
- $response=& "$env:SystemRoot\System32\curl.exe" @opts $Url 2>$null
+ $response=('proxy-header = "X-CVP-Session: '+$relaySecret+'"') | & "$env:SystemRoot\System32\curl.exe" @opts -K - $Url 2>$null
  if($LASTEXITCODE){throw 'Relay request failed'}
  if(!$OutputFile){return ($response -join [Environment]::NewLine)}
 }
@@ -26,18 +26,23 @@ function Test-UpdateDue {
 function Start-UpdateCheck([int]$RelayPort){
  if(!(Test-UpdateDue)){return}
  $argv='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$AppDir+'\launch.ps1" -UpdatePort '+$RelayPort
- Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList $argv -WindowStyle Hidden
+ $info=[Diagnostics.ProcessStartInfo]::new("$PSHOME\powershell.exe",$argv)
+ $info.UseShellExecute=$false
+ $info.CreateNoWindow=$true
+ $info.EnvironmentVariables['CVP_SESSION']=$relaySecret
+ [Diagnostics.Process]::Start($info).Dispose()
 }
 function Get-StableRelease($Release,[version]$Current){
  if($Release.draft -ne $false -or $Release.prerelease -ne $false -or
     $Release.tag_name -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$'){throw 'Not a stable release'}
  $next=[version]$Release.tag_name.Substring(1)
  if($next -le $Current){return}
+ if($Release.immutable -isnot [bool] -or !$Release.immutable){throw 'Release is not immutable'}
  $asset=@($Release.assets | Where-Object {$_.name -ceq 'install.ps1' -and $_.state -eq 'uploaded'})
  if($asset.Count -ne 1 -or $asset[0].digest -notmatch '^sha256:[0-9a-f]{64}$'){throw 'Missing SHA-256'}
  [pscustomobject]@{Version=$next.ToString();Hash=$asset[0].digest.Substring(7)}
 }
-function Read-VerifiedLauncher($Path,$Release){
+function Read-VerifiedLauncher($Path,$Release,[switch]$Bundle){
  $bytes=[IO.File]::ReadAllBytes($Path)
  $sha=[Security.Cryptography.SHA256]::Create()
  try{$actual=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
@@ -54,7 +59,20 @@ function Read-VerifiedLauncher($Path,$Release){
  $marker='$LauncherVersion='''+$Release.Version+''''
  if(!$launcher.Contains($marker) -or !$launcher.Contains('ViaProxy.Bridge')){throw 'Invalid launcher version'}
  [void][scriptblock]::Create($launcher)
- return $launcher
+ if(!$Bundle){return $launcher}
+ $fw=[regex]::Match($body,"(?ms)^\$"+"files\['firewall\.ps1'\]=@'\n(.*?)\n'@").Groups[1].Value
+ $ico=[regex]::Match($body,"(?ms)^\$"+"icon64=@'\n([A-Za-z0-9+/=\n]+)'@").Groups[1].Value
+ if(!$fw -or !$ico){throw 'Missing release components'}
+ [void][scriptblock]::Create($fw)
+ $utf=[Text.Encoding]::UTF8
+ $payload=[ordered]@{
+  'firewall.ps1'=[byte[]]($utf.GetPreamble()+$utf.GetBytes($fw))
+  'proxy.ico'=[Convert]::FromBase64String($ico)
+  'launch.ps1'=[byte[]]($utf.GetPreamble()+$utf.GetBytes($launcher))
+  'version.txt'=$utf.GetBytes($Release.Version)
+ }
+ $payload['manifest.json']=Get-ComponentManifest $payload
+ return $payload
 }
 function Invoke-LauncherUpdate([int]$RelayPort){
  if(!(Test-UpdateDue)){return}
@@ -73,13 +91,14 @@ function Invoke-LauncherUpdate([int]$RelayPort){
  try{
   $url="https://raw.githubusercontent.com/przzhk/claude-via-proxy/v$($release.Version)/install.ps1"
   Request-ThroughRelay $RelayPort $url $tmp
-  $launch=Read-VerifiedLauncher $tmp $release
-  [IO.File]::WriteAllText($tmp,$launch,[Text.Encoding]::UTF8)
+  $changes=Read-VerifiedLauncher $tmp $release -Bundle
   if((Test-Path "$AppDir\updates.off") -or (Get-FileHash $active).Hash -ne $original){return}
-  $backup=Join-Path $AppDir 'launch.previous.ps1'
-  [IO.File]::Replace($tmp,$active,$backup)
-  try{[IO.File]::WriteAllText($verFile,$release.Version)}
-  catch{[IO.File]::Copy($backup,$active,$true);throw}
+  $changes['launch.previous.ps1']=[IO.File]::ReadAllBytes($active)
+  Invoke-VerifiedCommit $AppDir $changes {
+   if(!(Test-Components $AppDir)){throw 'Invalid update'}
+   $test=& "$PSHOME\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $active -RuntimeTest
+   if($LASTEXITCODE -or $test -notcontains 'Runtime OK'){throw 'Update failed runtime validation'}
+  }
   [IO.File]::WriteAllText($stamp,'updated')
   Note "Launcher updated to $($release.Version)"
  }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}}

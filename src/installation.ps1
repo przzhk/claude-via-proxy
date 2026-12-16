@@ -61,14 +61,15 @@ function Write-Links {
   $link.Save()
  }
 }
-function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$ReviewCountry){
- $pkg=Get-AppxPackage Claude | Where-Object PackageFamilyName -eq $family | Select-Object -First 1
+function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$ReviewCountry,[switch]$ProfileTest){
+ if(!$Check){Assert-NotOlder $dir '__VERSION__'}
+ $pkg=Get-AppxPackage Claude | Where-Object PackageFamilyName -eq $family | Sort-Object Version -Descending | Select-Object -First 1
  if(!$pkg){
   if(!$Check -and (Confirm-Change (Msg 'Claude Desktop не найден. Скачать с сайта Anthropic?' 'Claude Desktop is missing. Download from Anthropic?'))){Save-Desktop;return}
   throw (Msg 'Сначала установите Claude Desktop. Загрузка — [5].' 'Install Claude Desktop first. Download with [5].')
  }
  if(!(Get-Command New-NetFirewallRule).Parameters.ContainsKey('PackageFamilyName')){throw (Msg 'Windows не поддерживает правила для семейства пакета.' 'Windows does not support package family rules.')}
- if(!$Check){Require-Idle -ChangingProxy:($Configure -or $ReviewCountry)}
+ if(!$Check){Require-Idle -ChangingProxy}
  if($Check -and !(Test-Path $cfgPath)){throw (Msg 'Сначала настройте прокси в пункте 1.' 'Configure a proxy with option 1 first.')}
  $settings=Read-Settings
  if(!$settings){return}
@@ -83,7 +84,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$ReviewC
   if(!$Check){Set-LauncherFirewall}
   Say (Msg 'Проверяем брандмауэр и HTTPS через прокси…' 'Checking firewall and HTTPS through the proxy…')
   [IO.File]::WriteAllText("$stage\language.txt",$uiLanguage)
-  if($Check -and (Test-Path $pinFile)){Copy-Item -LiteralPath $pinFile -Destination $stage}
+  if($Check -and !$ProfileTest -and (Test-Path $pinFile)){Copy-Item -LiteralPath $pinFile -Destination $stage}
   $probeArgs=@('-Probe','-Inspect')
   $result=& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$stage\launch.ps1" @probeArgs
   if($LASTEXITCODE -or $result -notcontains 'Proxy TLS OK'){
@@ -95,6 +96,11 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$ReviewC
   $elapsed=($result -match '^DurationMs=\d+$' | Select-Object -First 1) -replace '^DurationMs=',''
   $quality,$color=Get-Quality $elapsed
   $unit=Msg 'мс' 'ms'
+  if($ProfileTest){
+   if(!($result -match '^Country=[A-Z]{2}$')){throw 'Country unavailable'}
+   Say "$quality · $elapsed $unit" $color
+   return
+  }
   $health.Result="$quality · $elapsed $unit · $(Get-Date -Format HH:mm:ss)"
   $health.Color=$color
   Say "HTTPS       $($health.Result)" $color
@@ -115,7 +121,7 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$ReviewC
    if((Read-Host (Msg "Чтобы разрешить $cc, введите $cc" "To allow $cc, type $cc")) -ne $cc){return}
    Require-Idle -ChangingProxy
    if($ReviewCountry){
-    [IO.File]::WriteAllText($pinFile,$cc)
+    Set-AtomicBytes $pinFile ([Text.Encoding]::UTF8.GetBytes($cc))
     Say (Msg "Страна закреплена · $cc" "Country pinned · $cc") Green
    }
   }
@@ -134,13 +140,26 @@ function Setup([switch]$Check,[switch]$Configure,$RestoreConfig,[switch]$ReviewC
   [IO.File]::WriteAllBytes("$stage\proxy.ico",[Convert]::FromBase64String($icon64))
   [IO.File]::WriteAllText("$stage\version.txt",'__VERSION__')
   $null=[IO.Directory]::CreateDirectory($dir)
-  if($Configure){Require-Idle -ChangingProxy}
+  Require-Idle -ChangingProxy
   Section (Msg 'Сохранение настроек' 'Saving settings')
   Save-Previous
-  foreach($name in $payload){Copy-Item -LiteralPath "$stage\$name" -Destination $dir -Force}
-  [IO.File]::WriteAllText($pinFile,$cc)
+  $onlySettings=($Configure -or $RestoreConfig) -and (Test-Components $dir) -and ([IO.File]::ReadAllText("$dir\version.txt").Trim() -eq '__VERSION__')
+  $changes=[ordered]@{}
+  foreach($name in $payload){
+   if(!$onlySettings -or $name -eq 'config.json'){$changes[$name]=[IO.File]::ReadAllBytes("$stage\$name")}
+  }
+  $changes['country.txt']=[Text.Encoding]::UTF8.GetBytes($cc)
+  if(!$onlySettings){$changes['manifest.json']=Get-ComponentManifest $changes}
+  Invoke-VerifiedCommit $dir $changes {
+   if(!(Test-Components $dir)){throw 'Component verification failed'}
+   $null=([IO.File]::ReadAllText($cfgPath)|ConvertFrom-Json)
+   if(!$onlySettings){
+    Write-Links
+    Register-UpdateEvent
+   }
+  }
+  Import-ActiveProfile
   Say (Msg "Страна закреплена · $cc" "Country pinned · $cc") Green
-  Write-Links
   foreach($name in $old){if(Test-Path "$dir\$name"){Remove-Item -LiteralPath "$dir\$name"}}
   Say (Msg 'Настройки сохранены.' 'Settings saved.') Green
   Say ''
@@ -158,19 +177,21 @@ function Remove-Launcher {
  Say (Msg 'Удалятся лаунчер, ярлыки и правила для всех пользователей.' 'Removes launcher, shortcuts and rules for all users.') Yellow
  Say (Msg 'Claude сможет подключаться напрямую. Резервные копии останутся.' 'Claude can connect directly again. Backups remain.') Yellow
  if((Read-Host (Msg '  Введите УДАЛИТЬ для подтверждения' '  Type REMOVE to confirm')) -ne (Msg 'УДАЛИТЬ' 'REMOVE')){return}
- if(Get-NetFirewallRule -Name 'CVP2-Guard-*' -ErrorAction SilentlyContinue){
+ if(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CVP2-Guard-*' -ErrorAction SilentlyContinue){
   $remove='Get-NetFirewallRule -Name "CVP2-Guard-*" | Where-Object DisplayName -like "Claude via Proxy - *" | Remove-NetFirewallRule -ErrorAction Stop'
+  $remove+='; if(Get-NetFirewallRule -PolicyStore localhost -Name CVP2-Guard-Policy -ErrorAction SilentlyContinue){Remove-NetFirewallRule -PolicyStore localhost -Name CVP2-Guard-Policy -ErrorAction Stop;gpupdate.exe /target:computer /wait:20 | Out-Null}'
   $arg=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($remove))
   $job=Start-Process "$PSHOME\powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $arg"
-  if($job.ExitCode -or (Get-NetFirewallRule -Name 'CVP2-Guard-*' -ErrorAction SilentlyContinue)){throw (Msg 'Правила не удалены. Файлы сохранены.' 'Firewall rules still present. Files kept.')}
+  if($job.ExitCode -or (Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CVP2-Guard-*' -ErrorAction SilentlyContinue)){throw (Msg 'Правила не удалены. Файлы сохранены.' 'Firewall rules still present. Files kept.')}
  }
+ Unregister-UpdateEvent
  foreach($path in $links){
   if(Test-Path $path){
    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($path)
    if($link.Arguments.Contains($dir)){Remove-Item -LiteralPath $path}
   }
  }
- foreach($name in $payload+$old+@('relay.log','launch.previous.ps1','updates.off','update-check.txt','country.txt','language.txt')){
+ foreach($name in $payload+$old+@('manifest.json','profiles.dpapi','commit.lock','task-version.txt','relay.log','launch.previous.ps1','updates.off','update-check.txt','country.txt','language.txt')){
   if(Test-Path "$dir\$name"){Remove-Item -LiteralPath "$dir\$name"}
  }
  $health.Result=(Msg 'не проверено' 'not tested')

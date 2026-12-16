@@ -1,9 +1,9 @@
 ﻿# Run with Windows PowerShell 5.1. No network, desktop or firewall changes.
 $ErrorActionPreference='Stop'
 . ([scriptblock]::Create([IO.File]::ReadAllText("$PSScriptRoot\..\src\ui.ps1")))
-$text=[IO.File]::ReadAllText("$PSScriptRoot\..\src\launch.ps1")
+$text=[IO.File]::ReadAllText("$PSScriptRoot\..\src\activation.ps1")
 $start=$text.IndexOf('function Assert-Relay')
-$block=$text.Substring($start,$text.IndexOf('function Get-Main')-$start)
+$block=$text.Substring($start,$text.Length-$start)
 $call="[ViaProxy.Bridge]::Launch("+ '$pkg.Aumid,($flags -join '' '')' + ")"
 if(!$block.Contains($call) -or ([regex]::Matches($text,[regex]::Escape($call))).Count -ne 1){throw 'Expected one activation point'}
 . ([scriptblock]::Create($block.Replace($call,'(Invoke-FakeLaunch)')))

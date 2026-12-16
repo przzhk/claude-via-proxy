@@ -1,6 +1,9 @@
 name: Desktop platform tests
 on:
   workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -13,6 +16,10 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
       - name: Build and test native relay
         working-directory: macos
         run: |
@@ -21,6 +28,7 @@ jobs:
           go vet ./...
           go test -race ./...
           go build -trimpath -o "$RUNNER_TEMP/ClaudeViaProxy" .
+          "$RUNNER_TEMP/ClaudeViaProxy" selftest
   windows:
     runs-on: windows-2022
     timeout-minutes: 10
@@ -29,10 +37,52 @@ jobs:
       - name: Verify PowerShell 5.1 and loopback relay
         shell: powershell
         run: |
+          python build.py
+          git diff --exit-code install.ps1 run.ps1
+          if($LASTEXITCODE){throw 'Generated files drifted'}
           foreach($test in Get-ChildItem tests -Filter *.ps1){
-            powershell.exe -NoProfile -File $test.FullName
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File $test.FullName
             if($LASTEXITCODE){ throw $test.Name }
           }
           python tests/socks5.py
-
+          if($LASTEXITCODE){throw "SOCKS5 failed"}
           python tests/http_tunnel.py
+
+  attest:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Rebuild pinned artifacts
+        run: |
+          python3 build.py
+          python3 build_macos.py
+          git diff --exit-code install.ps1 run.ps1 mac-desktop.sh
+          sha256sum install.ps1 mac-desktop.sh dist/cvp-darwin-* assets/claude-via-proxy.ico > SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            install.ps1
+            mac-desktop.sh
+            dist/cvp-darwin-*
+            assets/claude-via-proxy.ico
+            SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-release
+          path: |
+            install.ps1
+            mac-desktop.sh
+            dist/cvp-darwin-*
+            assets/claude-via-proxy.ico
+            SHA256SUMS

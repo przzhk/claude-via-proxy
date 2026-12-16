@@ -5,6 +5,10 @@ umask 077
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 version='__VERSION__'
+offline=''
+if [[ ${1:-} == --offline ]]; then
+  offline=$(cd "$(dirname "$0")" && pwd)
+fi
 arch=$(uname -m)
 if [[ $(uname -s) != Darwin || $(id -u) == 0 ]]; then
   echo 'Open Terminal on macOS without sudo.' >&2
@@ -26,6 +30,14 @@ if [[ -e "$app" && ! -f "$app/Contents/Resources/cvp-managed" ]]; then
   echo 'An existing unmanaged Claude via Proxy.app was found. Move it aside first.' >&2
   exit 1
 fi
+if [[ -f "$app/Contents/Resources/cvp-managed" ]]; then
+  prior=$(cat "$app/Contents/Resources/cvp-managed")
+  if ! awk -v old="$prior" -v nextver="$version" 'BEGIN{
+    if(old !~ /^[0-9]+[.][0-9]+[.][0-9]+$/)exit 1
+    split(old,a,"[.]");split(nextver,b,"[.]")
+    for(i=1;i<=3;i++)if(a[i]+0!=b[i]+0)exit (a[i]+0>b[i]+0)
+  }'; then echo 'Refusing downgrade or invalid version.' >&2; exit 1; fi
+fi
 if [[ -x "$bin" && -f "$app/Contents/Resources/cvp-managed" ]] &&
    [[ $(cat "$app/Contents/Resources/cvp-managed") == "$version" ]] &&
    codesign --verify --strict "$app" 2>/dev/null; then
@@ -46,7 +58,11 @@ new="$stage/Claude via Proxy.app"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 file="$new/Contents/MacOS/ClaudeViaProxy"
 fetch() {
-  curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 180 --retry 2 "$1" -o "$2"
+  if [[ -n "$offline" ]]; then
+    cp "$offline/${1##*/}" "$2"
+  else
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 180 --retry 2 "$1" -o "$2"
+  fi
   if [[ $(shasum -a 256 "$2" | cut -d ' ' -f1) != "$3" ]]; then echo 'SHA-256 mismatch' >&2; exit 1; fi
 }
 fetch "https://github.com/przzhk/claude-via-proxy/releases/download/v$version/cvp-darwin-$cpu" "$file" "$digest"
@@ -84,6 +100,12 @@ if [[ -e "$app" ]]; then
 fi
 if ! mv "$new" "$app"; then
   if [[ -d "$previous" && ! -e "$app" ]]; then mv "$previous" "$app"; fi
+  exit 1
+fi
+if ! "$bin" selftest; then
+  mv "$app" "$stage/rejected.app"
+  if [[ -d "$previous" ]]; then mv "$previous" "$app"; fi
+  echo 'Startup test failed. Installation rolled back.' >&2
   exit 1
 fi
 "$bin" menu </dev/tty

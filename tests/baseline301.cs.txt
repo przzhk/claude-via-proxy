@@ -1,0 +1,90 @@
+// Windows desktop session only. No PID or executable is supplied by the caller.
+namespace ViaProxy {
+    public sealed class DesktopGuard : IDisposable {
+        const string Family="Claude_pzs8sxrjxfjjc";
+        static readonly int session=System.Diagnostics.Process.GetCurrentProcess().SessionId;
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+        static extern int GetPackageFamilyName(IntPtr process,ref uint length,StringBuilder name);
+        [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint rights,bool inherit,uint id);
+        [DllImport("kernel32.dll")] static extern uint GetProcessIdOfThread(IntPtr thread);
+        [DllImport("kernel32.dll")] static extern uint SuspendThread(IntPtr thread);
+        [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr thread);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+        [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(
+            IntPtr buffer,ref int length,bool sort,int family,int table,uint reserved);
+
+        readonly System.Collections.Generic.List<IntPtr> paused=new System.Collections.Generic.List<IntPtr>();
+        static bool Desktop(System.Diagnostics.Process p) {
+            try {
+                if(p.SessionId!=session || !String.Equals(p.ProcessName,"claude",StringComparison.OrdinalIgnoreCase)) return false;
+                uint size=256;
+                var name=new StringBuilder((int)size);
+                return GetPackageFamilyName(p.Handle,ref size,name)==0 &&
+                    String.Equals(name.ToString(),Family,StringComparison.OrdinalIgnoreCase);
+            } catch {return false;}
+        }
+        // Only hold threads belonging to an independently verified Claude MSIX process.
+        public int Hold() {
+            if(paused.Count!=0) return paused.Count;
+            foreach(var p in System.Diagnostics.Process.GetProcessesByName("claude")){
+                using(p) try {
+                    if(!Desktop(p))continue;
+                    foreach(System.Diagnostics.ProcessThread t in p.Threads) {
+                        using(t) {
+                            IntPtr h=OpenThread(0x0802,false,(uint)t.Id);
+                            if(h==IntPtr.Zero) continue;
+                            if(GetProcessIdOfThread(h)==(uint)p.Id && !p.HasExited && SuspendThread(h)!=UInt32.MaxValue)
+                                paused.Add(h);
+                            else CloseHandle(h);
+                        }
+                    }
+                }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+            }
+            return paused.Count;
+        }
+        public void Dispose() {
+            foreach(var h in paused){ResumeThread(h);CloseHandle(h);}
+            paused.Clear();
+        }
+        // TCP owner tables include non-Claude traffic. Only inspect rows for the verified desktop app.
+        public static bool DirectConnection() {
+            var owners=new System.Collections.Generic.HashSet<int>();
+            foreach(var p in System.Diagnostics.Process.GetProcessesByName("claude")){
+                using(p) if(Desktop(p))owners.Add(p.Id);
+            }
+            if(owners.Count==0)return false;
+            return External(2,owners)||External(23,owners);
+        }
+        static bool External(int family,System.Collections.Generic.HashSet<int> owners){
+            int size=0;
+            uint err=GetExtendedTcpTable(IntPtr.Zero,ref size,false,family,5,0);
+            for(int retry=0;retry<4 && err==122;retry++){
+                if(size<4||size>67108864)throw new InvalidDataException("TCP table size");
+                IntPtr data=Marshal.AllocHGlobal(size);
+                try{
+                    int capacity=size;
+                    err=GetExtendedTcpTable(data,ref size,false,family,5,0);
+                    if(err!=0)continue;
+                    bool v6=family==23;
+                    int stride=v6?56:24;
+                    int rows=Marshal.ReadInt32(data);
+                    if(rows<0||rows>(capacity-4)/stride)throw new InvalidDataException("TCP table length");
+                    for(int i=0;i<rows;i++){
+                        IntPtr row=IntPtr.Add(data,4+i*stride);
+                        if(!owners.Contains(Marshal.ReadInt32(row,stride-4)))continue;
+                        int state=Marshal.ReadInt32(row,v6?48:0);
+                        if(state!=3 && state!=5)continue;
+                        byte[] addr=new byte[v6?16:4];
+                        Marshal.Copy(IntPtr.Add(row,v6?24:12),addr,0,addr.Length);
+                        IPAddress ip=new IPAddress(addr);
+                        if(ip.IsIPv4MappedToIPv6)ip=ip.MapToIPv4();
+                        if(!IPAddress.IsLoopback(ip))return true;
+                    }
+                    return false;
+                }finally{Marshal.FreeHGlobal(data);}
+            }
+            if(err!=0)throw new System.ComponentModel.Win32Exception((int)err);
+            return false;
+        }
+    }
+}

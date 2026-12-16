@@ -2,8 +2,6 @@ package main
 
 import (
 	"bufio"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -46,35 +44,6 @@ func alert(text string) {
 	fmt.Println("  " + text)
 	exec.Command("/usr/bin/osascript", "-e", "on run argv", "-e", "display alert \"Claude via Proxy\" message (item 1 of argv) as warning", "-e", "end run", text).Run()
 }
-func readProfile() (profile, error) {
-	var p profile
-	out, err := exec.Command("/usr/bin/security", "find-generic-password", "-s", service, "-a", "profile", "-w").Output()
-	if err != nil {
-		return p, err
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(out)))
-	if err != nil || json.Unmarshal(raw, &p) != nil || len(p.Country) != 2 {
-		return profile{}, badProxy
-	}
-	return p, nil
-}
-func saveProfile(p profile) error {
-	raw, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	// Only base64 enters the command interpreter. Never put secrets into argv.
-	cmd := exec.Command("/usr/bin/security", "-i")
-	cmd.Stdin = strings.NewReader("add-generic-password -U -s " + service + " -a profile -w " + base64.StdEncoding.EncodeToString(raw) + "\n")
-	if err = cmd.Run(); err != nil {
-		return err
-	}
-	check, err := readProfile()
-	if err != nil || check != p {
-		return errors.New("Keychain write failed")
-	}
-	return nil
-}
 func quality(d time.Duration) string {
 	if d <= time.Second {
 		return tr("быстро", "fast")
@@ -83,59 +52,6 @@ func quality(d time.Duration) string {
 		return tr("нормально", "normal")
 	}
 	return tr("медленно", "slow")
-}
-func configure(change bool) error {
-	var p profile
-	var err error
-	if change {
-		fmt.Println("  http://user:pass@IP:port   socks5://IP:port")
-		fmt.Println(tr("  При вводе пароль виден.", "  Password visible during input."))
-		s := ask("Прокси [Enter — назад]", "Proxy [Enter to return]")
-		if s == "" || s == "0" {
-			return nil
-		}
-		p, err = parseProxy(s)
-		if err != nil {
-			return badProxy
-		}
-		fmt.Printf("  %s   %s\n", strings.ToUpper(p.Scheme), p.Endpoint)
-	} else {
-		p, err = readProfile()
-		if err != nil {
-			return err
-		}
-	}
-	r, err := listen(p)
-	if err != nil {
-		return err
-	}
-	defer r.close()
-	ip, cc, d, err := probe(r, p.Country)
-	reviewed := err == wrongCountry
-	if reviewed {
-		fmt.Println("  " + p.Country + " → " + cc)
-		if ask("Для смены страны введите "+cc, "Enter "+cc+" to change the country") != cc {
-			return wrongCountry
-		}
-		p.Country = cc
-		ip, cc, d, err = probe(r, p.Country)
-		change = true
-	}
-	if err != nil {
-		return err
-	}
-	fmt.Printf("  HTTPS  %s · %d ms\n  %s · %s\n", quality(d), d.Milliseconds(), ip, cc)
-	if change {
-		if !reviewed && ask("Для сохранения введите код страны "+cc, "To save, enter country code "+cc) != cc {
-			return nil
-		}
-		p.Country = cc
-		if err = saveProfile(p); err != nil {
-			return err
-		}
-		fmt.Println(tr("  Сохранено в Связке ключей.", "  Saved in Keychain."))
-	}
-	return nil
 }
 func launch() error {
 	app := findClaude()
@@ -157,7 +73,7 @@ func launch() error {
 	if err != nil {
 		return err
 	}
-	r, err := listen(p)
+	r, err := protectedRelay(p, app)
 	if err != nil {
 		return err
 	}
@@ -202,26 +118,16 @@ func desktopActive() bool {
 	return !(errors.As(err, &status) && status.ExitCode() == 1)
 }
 
-func clearProfile() error {
-	if desktopActive() {
-		return errors.New("quit Claude first")
-	}
-	if ask("Удалить настройки из Связки ключей? Введите DELETE", "Type DELETE to erase the saved Keychain profile") != "DELETE" {
-		return nil
-	}
-	return exec.Command("/usr/bin/security", "delete-generic-password", "-s", service, "-a", "profile").Run()
-}
-
 func menu() {
 	for {
 		fmt.Println("\n  ✳  Claude via Proxy    " + version + "  ·  macOS Beta")
 		fmt.Println("  ───────────────────────────────────────────")
 		if findClaude() == "" {
-			fmt.Println(tr("  [5] Скачать Claude Desktop\n  [2] Настроить прокси", "  [5] Download Claude Desktop\n  [2] Configure proxy"))
+			fmt.Println(tr("  [5] Скачать Claude Desktop\n  [2] Мои прокси", "  [5] Download Claude Desktop\n  [2] My proxies"))
 		} else {
-			fmt.Println(tr("  [1] Запустить Claude\n  [2] Настроить прокси\n  [3] Проверить связь, IP и страну\n  [5] Скачать Claude Desktop", "  [1] Launch Claude\n  [2] Configure proxy\n  [3] Check connection, IP and country\n  [5] Download Claude Desktop"))
+			fmt.Println(tr("  [1] Запустить Claude\n  [2] Мои прокси\n  [3] Проверить связь, IP и страну\n  [5] Скачать Claude Desktop", "  [1] Launch Claude\n  [2] My proxies\n  [3] Check connection, IP and country\n  [5] Download Claude Desktop"))
 		}
-		fmt.Println(tr("  [6] Удалить профиль прокси", "  [6] Remove proxy profile"))
+		fmt.Println(tr("  [6] Отчёт без личных данных", "  [6] Redacted diagnostics"))
 		fmt.Println(tr("  [0] Выход\n  ───────────────────────────────────────────\n  [8] Switch to English", "  [0] Exit\n  ───────────────────────────────────────────\n  [8] Переключить на русский"))
 		fmt.Println(tr("  Нет системной блокировки прямого трафика.", "  No system-wide direct traffic block."))
 		var err error
@@ -237,16 +143,20 @@ func menu() {
 				fmt.Println(tr("  Сначала закройте Claude через Quit.", "  Quit Claude first."))
 				continue
 			}
-			err = configure(true)
+			err = manageProfiles()
 		case "3":
-			err = configure(false)
+			var p profile
+			p, err = readProfile()
+			if err == nil {
+				_, err = testItem(p)
+			}
 		case "5":
 			if err = download(); err != nil {
 				fmt.Println(tr("  Проверьте папку Загрузки или откройте https://claude.com/download", "  Check Downloads or visit https://claude.com/download"))
 				continue
 			}
 		case "6":
-			err = clearProfile()
+			err = saveReport()
 		case "8":
 			english = !english
 			err = os.WriteFile(filepath.Join(folder, "lang"), []byte(tr("ru", "en")), 0600)
@@ -261,6 +171,18 @@ func menu() {
 	}
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "selftest" {
+		p, e := parseProxy("socks5://127.0.0.1:1080")
+		if e != nil {
+			os.Exit(1)
+		}
+		r, e := protectedRelay(p, "")
+		if e != nil {
+			os.Exit(1)
+		}
+		r.close()
+		return
+	}
 	if runtime.GOOS != "darwin" || home == "" || os.Geteuid() == 0 {
 		fmt.Fprintln(os.Stderr, "Run on macOS as your normal user")
 		os.Exit(1)

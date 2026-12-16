@@ -203,6 +203,7 @@ func (p profile) tunnel(ctx context.Context, target string) (net.Conn, io.Reader
 }
 
 type relay struct {
+	access *access
 	proxy  profile
 	server *http.Server
 	url    *url.URL
@@ -213,14 +214,27 @@ type relay struct {
 }
 
 func listen(p profile) (*relay, error) {
+	return startRelay(p, nil)
+}
+func protectedRelay(p profile, app string) (*relay, error) {
+	a, err := newAccess(app)
+	if err != nil {
+		return nil, err
+	}
+	return startRelay(p, a)
+}
+func startRelay(p profile, a *access) (*relay, error) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &relay{proxy: p, url: &url.URL{Scheme: "http", Host: l.Addr().String()}, ctx: ctx, stop: cancel, slots: make(chan struct{}, 96)}
+	r := &relay{access: a, proxy: p, url: &url.URL{Scheme: "http", Host: l.Addr().String()}, ctx: ctx, stop: cancel, slots: make(chan struct{}, 96)}
 	r.server = &http.Server{Handler: r, ReadHeaderTimeout: 8 * time.Second, MaxHeaderBytes: 16384, ErrorLog: log.New(io.Discard, "", 0)}
 	r.client = &http.Client{Timeout: 12 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(r.url), DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if a != nil {
+		r.client.Transport.(*http.Transport).ProxyConnectHeader = http.Header{"X-Cvp-Session": []string{a.token}}
+	}
 	go r.server.Serve(l)
 	return r, nil
 }
@@ -240,6 +254,10 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		defer func() { <-r.slots }()
 	default:
 		w.WriteHeader(503)
+		return
+	}
+	if r.access != nil && !r.access.allowed(r.ctx, q, r.url.Host) {
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	up, src, err := r.proxy.tunnel(r.ctx, q.Host)

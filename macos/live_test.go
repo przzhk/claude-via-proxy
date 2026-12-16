@@ -15,7 +15,7 @@ func TestLiveChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal("bad endpoint")
 	}
-	r, err := listen(p)
+	r, err := protectedRelay(p, "")
 	if err != nil {
 		t.Fatal("listener")
 	}

@@ -1,14 +1,5 @@
 function Set-LauncherFirewall {
- $required = @('CVP2-Guard-Family')
- foreach($exe in Get-ChildItem -LiteralPath $pkg.InstallLocation -Recurse -Filter *.exe -File){
-  $required += "CVP2-Guard-$($pkg.Version)-$($exe.BaseName)"
- }
- $active = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CVP2-Guard-*' -ErrorAction SilentlyContinue |
-  Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Outbound' -and $_.Action -eq 'Block' -and $_.EnforcementStatus -contains 'Enforced' } |
-  Select-Object -ExpandProperty Name)
- if(!@($required | Where-Object {$_ -notin $active}).Count){
-  return
- }
+ if(Test-CvpGuard){return}
  $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
  if($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){
   & ([scriptblock]::Create($files['firewall.ps1']))

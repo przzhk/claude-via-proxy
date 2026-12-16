@@ -26,12 +26,7 @@ function Title {
  Say '✳  Claude via Proxy                         __VERSION__' Cyan
  Bar
 }
-function Guard-State {
- try{
-  $r=Get-NetFirewallRule -Name CVP2-Guard-Family -PolicyStore ActiveStore -ErrorAction Stop
-  return ($r.Action -eq 'Block' -and $r.Direction -eq 'Outbound' -and $r.Enabled -eq 'True' -and $r.EnforcementStatus -contains 'Enforced')
- }catch{return $false}
-}
+function Guard-State {try{return Test-CvpGuard}catch{return $false}}
 function Action-Line($number,$label,$color='Cyan'){
  if($env:NO_COLOR){Say "[$number]  $label";return}
  Write-Host "  [$number]  " -NoNewline -ForegroundColor $color
@@ -41,8 +36,8 @@ function Show-Home([bool]$installed){
  Title
  if($installed){
   Action-Line 1 (Msg 'Запустить Claude      ↵ Enter' 'Launch Claude         ↵ Enter') Green
-  Action-Line 2 (Msg 'Сменить прокси' 'Change proxy')
-  Action-Line 3 (Msg 'Проверить связь, IP и страну' 'Check connection, IP and country')
+  Action-Line 2 (Msg 'Мои прокси' 'My proxies')
+  Action-Line 3 (Msg 'Диагностика' 'Diagnostics')
   Write-Host ''
   Action-Line 4 (Msg 'Настройки и обслуживание' 'Settings and maintenance') Gray
  }else{
@@ -106,7 +101,6 @@ function Switch-Updates {
 }
 function Start-FromMenu {
  if(!(Test-Path $links[0])){throw (Msg 'Нет ярлыка. Выберите [4] → [1].' 'Shortcut missing. Choose [4] → [1].')}
- if(!(Guard-State)){throw (Msg 'Проверьте защиту через [4] → [1].' 'Check protection via [4] → [1].')}
  Start-Process -FilePath $links[0] -WindowStyle Hidden
  Say (Msg 'Команда запуска отправлена.' 'Launch requested.') Cyan
 }
@@ -115,6 +109,8 @@ function Start-FromMenu {
 function Confirm-Change($question){
  return (Read-Host (Msg "  $question [д/N]" "  $question [y/N]")) -match '^(д|да|y|yes)$'
 }
+if($Diagnose){Show-Diagnostics;return}
+if($Repair){Setup;return}
 if($DownloadDesktop){Save-Desktop;return}
 if($Check){Setup -Check;return}
 if($Configure){Setup -Configure;return}
@@ -151,8 +147,8 @@ while($true){
   switch($choice){
    ''{Start-FromMenu}
    '1'{Start-FromMenu}
-   '2'{Setup -Configure}
-   '3'{Setup -Check -ReviewCountry}
+   '2'{Manage-Profiles}
+   '3'{Show-Diagnostics -Interactive}
    '4'{$settingsPage=$true}
    '9'{Setup -Check -ReviewCountry}
    default{Say (Msg 'Выберите номер из меню.' 'Choose a number shown in the menu.') Yellow}
